@@ -1,0 +1,93 @@
+// GPL-3.0-only. Vehicle profile helpers for the standalone native game.
+#pragma once
+#include "mudlark_ground.h"
+namespace mudlark {
+constexpr uint32_t tireMaterial=6;
+constexpr float tireGrain=.036f;
+constexpr int wheelCount=4;
+inline Vec4 quatMultiply(Vec4 p,Vec4 q){
+    return {p.w*q.x+p.x*q.w+p.y*q.z-p.z*q.y,
+        p.w*q.y-p.x*q.z+p.y*q.w+p.z*q.x,
+        p.w*q.z+p.x*q.y-p.y*q.x+p.z*q.w,
+        p.w*q.w-p.x*q.x-p.y*q.y-p.z*q.z};
+}
+inline Vec4 yawQuat(float h){return {0,-std::sin(h*.5f),0,std::cos(h*.5f)};}
+inline Vec4 rollQuat(float angle){return {0,0,-std::sin(angle*.5f),std::cos(angle*.5f)};}
+inline Pose tirePose(const Trial& t,int i){
+    const auto v=profile(t.vehicle);
+    const float longitudinal=(i<2?1.f:-1.f)*v.wheelbase*.5f,lateral=(i%2?1.f:-1.f)*v.halfTrack;
+    float c=std::cos(t.heading),s=std::sin(t.heading);
+    Vec3 pos{t.pos.x+c*longitudinal-s*lateral,
+             t.pos.y-v.wheelDrop+longitudinal*std::tan(t.pitch)+lateral*std::tan(t.roll),
+             t.pos.z+s*longitudinal+c*lateral};
+    return {pos,quatMultiply(yawQuat(t.heading+(i<2?t.steerAngle:0.f)),rollQuat(t.wheelTurn)),0};
+}
+inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
+    if(!profile(vehicle).wheels)return;
+    Trial t;t.vehicle=vehicle;t.course=course;t.pos=courseStart(course);
+    const auto v=profile(vehicle);s.matCount=std::max(s.matCount,int(tireMaterial)+1);
+    s.matName[tireMaterial]="Held tire tread";
+    auto& m=s.mat[tireMaterial];m.friction=.90f;m.rolling=.30f;
+    m.color[0]=.23f;m.color[1]=.29f;m.color[2]=.32f;
+    s.gripped|=1u<<tireMaterial;
+    // Three overlapping tread rings: actual native particles pinned to four moving
+    // grips, not a tyre texture or a hidden central collider.
+    constexpr int ring=18;
+    const float r=v.wheelRadius-tireGrain;
+    for(int i=0;i<wheelCount;++i){
+        Pose p=tirePose(t,i);s.grips.push_back(p);s.pulls.push_back({{},0});
+        for(int band=-1;band<=1;++band)for(int j=0;j<ring;++j){
+            const float a=j*(6.2831853f/ring)+band*.11f;
+            s.pos.push_back({p.center.x+r*std::cos(a),p.center.y+r*std::sin(a),p.center.z+band*.044f,tireGrain});
+            s.vel.push_back({0,0,0,0});
+            s.phase.push_back(makePhase(tireMaterial,heldBy(i),uint32_t((i*131+j*37+(band+1)*17)&65535)));
+        }
+    }
+}
+inline void setVehiclePose(SimParams& p,const Trial& t){
+    p.ball=!profile(t.vehicle).wheels;
+    p.gripCount=p.ball?0:wheelCount;
+    for(int i=0;i<p.gripCount;++i)p.grips[i]=tirePose(t,i);
+}
+inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,const Trial& t){
+    const auto v=profile(t.vehicle);std::array<Pose,wheelCount> poses{};
+    for(int i=0;i<wheelCount;++i)poses[i]=tirePose(t,i);
+    // Per-wheel local top bins reject isolated high grains; directional shoulder
+    // and bank samples use the actual material rather than authored height maps.
+    float top[wheelCount][9]{},forward[wheelCount][9]{},backward[wheelCount][9]{};
+    unsigned count[wheelCount]{},wet=0,total=0;
+    constexpr float reach=.13f, offset=.16f;
+    const float c=std::cos(t.heading),s=std::sin(t.heading);
+    auto bin=[](float x,float z){return std::clamp(int((x+reach)/(2*reach)*3),0,2)+3*std::clamp(int((z+reach)/(2*reach)*3),0,2);};
+    for(const auto& p:grains){
+        if(p.material>2 || std::abs(p.position.x-t.pos.x)>.75f || std::abs(p.position.z-t.pos.z)>.75f)continue;
+        for(int i=0;i<wheelCount;++i){
+            const auto q=poses[i].center;
+            if(p.position.y>q.y+.10f)continue;
+            const float dx=p.position.x-q.x,dz=p.position.z-q.z,y=p.position.y+p.radius;
+            float x=dx*c+dz*s,z=dz*c-dx*s;
+            if(x*x+z*z<=reach*reach){top[i][bin(x,z)]=std::max(top[i][bin(x,z)],y);++count[i];++total;wet+=p.material==1;}
+            for(int dir:{-1,1}){
+                const float f=x-dir*offset;
+                if(f*f+z*z<=reach*reach){auto* b=dir>0?forward[i]:backward[i];int k=bin(f,z);b[k]=std::max(b[k],y);}
+            }
+        }
+    }
+    float h[wheelCount]{},front=0,rear=0;unsigned supported=0;
+    for(int i=0;i<wheelCount;++i){
+        std::sort(std::begin(top[i]),std::end(top[i]));std::sort(std::begin(forward[i]),std::end(forward[i]));std::sort(std::begin(backward[i]),std::end(backward[i]));
+        // When the tyre pushes a wheel rut clear, shoulder measurements avoid
+        // a spurious loss of support from one empty centre bin.
+        h[i]=std::clamp(std::max(top[i][4],.68f*std::min(forward[i][4],backward[i][4])),0.f,.46f);
+        supported+=count[i]>=4;
+        front=std::max(front,forward[i][4]-h[i]);
+        rear=std::max(rear,backward[i][4]-h[i]);
+    }
+    const float surface=(h[0]+h[1]+h[2]+h[3])*.25f;
+    const float moisture=total?float(wet)/total:0.f;
+    const float pitch=std::clamp(std::atan(((h[0]+h[1])-(h[2]+h[3]))/(2*v.wheelbase)),-.30f,.30f);
+    const float roll=std::clamp(std::atan(((h[1]+h[3])-(h[0]+h[2]))/(4*v.halfTrack)),-.30f,.30f);
+    float y=v.wheelRadius+v.wheelDrop+surface-.019f-.055f*moisture;
+    return {std::clamp(y,v.wheelRadius+v.wheelDrop,.70f),moisture,surface,total,std::tan(pitch),std::max(0.f,front),std::max(0.f,rear),pitch,roll,float(supported)/wheelCount};
+}
+}

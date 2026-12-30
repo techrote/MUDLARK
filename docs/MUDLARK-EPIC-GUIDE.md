@@ -19,7 +19,7 @@ Every wake:
 - [ ] E — Optional persistent terrain and editable workshop.
 - [ ] F — Integrated, qualified, matching-source owner evaluator.
 
-These are deliberately unmarked because this documentation commit does not implement them. The foundation already delivered Overburden/ Terrace/ Frost, native measured kinematic feedback, low range and persistent re-lap. First implementation: Stage A vehicle profile and genuinely distinct working drive/contact behavior, preserving original three starts and existing legacy controller; choose next vehicle and explicit verification based on actual fun and native results. Keep the owner-approved optional persistence and hybrid game direction, and preserve the possibility of focusing the roster later.
+Stage A in progress. The foundation already delivered Overburden/Terrace/Frost, native measured kinematic feedback, low range and persistent re-lap. The first new contact prototype now exists: Ridge Buggy (V), four actual rotating held-tread contacts, per-wheel terrain sampling and rate-limited steering rather than the Survey Ball. Native Overburden contact/recovery and full new buggy Frost witness passed; see journal. Preserve both. Next Stage A: add one fundamentally different crawler or tracked/skid-steer contact geometry/drive policy and compare it with the buggy and original modes against a meaningful terrain/turn recovery fixture. Explore safe staged grip relocation for optional persistent terrain as a later dependency, not through an invisible cross-map sweep. Keep the owner-approved optional persistence and hybrid game direction, and preserve the possibility of focusing the roster later.
 
 ## WIP receipt template
 

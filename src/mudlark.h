@@ -21,6 +21,17 @@ constexpr std::array<Gate,4> gates{{
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
 enum class Course { Overburden, Terrace, Frost };
+enum class Vehicle { SurveyBall, RidgeBuggy };
+struct DriveProfile {
+    const char* name;
+    float highSpeed, wetSpeedLoss, reverseSpeed, accel, brake, lowSpeed, yaw, wheelbase, halfTrack, wheelRadius, wheelDrop;
+    bool wheels;
+};
+inline constexpr DriveProfile profile(Vehicle v) {
+    return v==Vehicle::RidgeBuggy ?
+        DriveProfile{"RIDGE BUGGY",3.75f,2.10f,1.15f,4.8f,5.8f,1.10f,2.0f,.60f,.245f,.192f,.075f,true} :
+        DriveProfile{"SURVEY BALL",2.42f,.99f,1.05f,3.5f,6.2f,.95f,2.28f,0,0,radius,0,false};
+}
 constexpr std::array<Gate,4> terraceGates{{
     {-2.78f,-1.15f,.59f,"RAMP"},
     { 2.46f,-.69f,.70f,"SPUR"},
@@ -72,7 +83,7 @@ struct Controls {
     float drive=0, steer=0; // [-1,1]
     bool brake=false, lowRange=false;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; };
 inline float rutResistance(const GroundFeedback& g, float drive) {
     // Bounded terrain-sampled resistance, not a measured contact impulse.
     float lip=drive<0?g.rearRise:g.frontRise;
@@ -81,6 +92,8 @@ inline float rutResistance(const GroundFeedback& g, float drive) {
 struct Trial {
     Vec3 pos=start;
     Course course=Course::Overburden;
+    Vehicle vehicle=Vehicle::SurveyBall;
+    float pitch=0,roll=0,wheelTurn=0,steerAngle=0;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
     bool surveyed=false;
@@ -89,7 +102,8 @@ struct Trial {
 
     // Optional measured support/traction changes the kinematic driver; the default editor mode retains authored handling.
     void advance(Controls controls, SimParams& sim, const GroundFeedback* feedback=nullptr) {
-        sim.ball=true;
+        const auto v=profile(vehicle);
+        sim.ball=!v.wheels;
         sim.ballRadius=radius;
         sim.ballFrom=sim.ballTo=pos;
         if(end!=End::Running) return;
@@ -120,10 +134,39 @@ struct Trial {
             else desired*=1.f-.75f*rim;
         }
         const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
-        const float delta=(controls.brake ? 6.2f : accel)*stepTime;
-        velocity+=std::clamp(desired-velocity,-delta,delta);
-        const float yawRate=(feedback ? 2.28f-.73f*drag : wet ? 1.55f : 2.28f) * (.36f+.64f*std::min(1.f,std::abs(velocity)));
-        heading=std::remainder(heading + controls.steer*yawRate*stepTime*(velocity<-.05f?-1.f:1.f),6.2831853f);
+        if(v.wheels){
+            // A different drive policy: speed and steering retain momentum; wheel-lane
+            // wetness, broad bank and support loss trade speed for traction. Kinematic.
+            const float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;
+            const float grip=(1.f-.42f*drag)*(.40f+.60f*support);
+            float target=controls.drive*(controls.drive<0?v.reverseSpeed:v.highSpeed-v.wetSpeedLoss*drag);
+            if(feedback) {
+                float grade=feedback->grade*(controls.drive<0?-1.f:1.f);
+                target*=std::clamp(1.f-1.35f*grade,.48f,1.25f);
+                if(controls.lowRange) target=std::clamp(target,-v.lowSpeed,v.lowSpeed)*(1.f-.18f*rim);
+                else target*=1.f-.83f*rim;
+            }
+            if(controls.brake)target=0;
+            const float acceleration=(controls.lowRange?v.accel*1.12f:v.accel)*grip;
+            const float delta=(controls.brake?v.brake*grip:acceleration)*stepTime;
+            velocity+=std::clamp(target-velocity,-delta,delta);
+            // Rack steering changes at a bounded rate. Forward speed and traction
+            // drive yaw; unlike the sphere, turning in place is unavailable.
+            const float wanted=controls.steer*.60f;
+            steerAngle+=std::clamp(wanted-steerAngle,-2.8f*stepTime,2.8f*stepTime);
+            const float yaw=std::clamp(velocity*std::tan(steerAngle)/v.wheelbase,-v.yaw,v.yaw)*grip;
+            heading=std::remainder(heading+yaw*stepTime,6.2831853f);
+            wheelTurn=std::remainder(wheelTurn+velocity*stepTime/v.wheelRadius,6.2831853f);
+            if(feedback){
+                pitch+=std::clamp(feedback->pitch-pitch,-.025f,.025f);
+                roll+=std::clamp(feedback->roll-roll,-.025f,.025f);
+            }
+        }else{
+            const float delta=(controls.brake ? 6.2f : accel)*stepTime;
+            velocity+=std::clamp(desired-velocity,-delta,delta);
+            const float yawRate=(feedback ? 2.28f-.73f*drag : wet ? 1.55f : 2.28f) * (.36f+.64f*std::min(1.f,std::abs(velocity)));
+            heading=std::remainder(heading + controls.steer*yawRate*stepTime*(velocity<-.05f?-1.f:1.f),6.2831853f);
+        }
         pos.x+=std::cos(heading)*velocity*stepTime;
         pos.z+=std::sin(heading)*velocity*stepTime;
         const float deck=feedback?feedback->targetY:spoil(pos.x,pos.z) ? .267f : .29f;

@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
-#include "mudlark_ground.h"
+#include "mudlark_roster.h"
 #include "fatal.h"
 #include "../tests/mudlark-native/drive.h"
 namespace {
@@ -92,6 +92,7 @@ struct Projection {
 };
 struct Run {
     Course course=Course::Overburden;
+    Vehicle vehicle=Vehicle::SurveyBall;
     Scene scene=overburden();
     Sim sim;
     Trial trial;
@@ -105,21 +106,24 @@ struct Run {
     Run(){select(Course::Overburden);}
     void select(Course c){
         course=c;scene=course==Course::Frost?frost():course==Course::Terrace?terrace():overburden();
-        sim.load(scene,true);sim.snapshot(initial,true);reset();
+        addVehicle(scene,vehicle,course);sim.load(scene,true);sim.snapshot(initial,true);reset();
     }
-    GroundFeedback sample() const { return course!=Course::Overburden?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); }
+    void selectVehicle(Vehicle v){vehicle=v;select(course);}
+    GroundFeedback sample() const { return profile(vehicle).wheels?measureWheels(particles,trial):course!=Course::Overburden?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); }
     void reset(){
         sim.reset();lap=1;previousTicks=0;stage();
     }
     // A completed lap may be staged again without touching the finite native stock.
     // Both sweep endpoints move together: no invisible bulldozer sweep across the map.
     bool repeat(){
-        if(trial.end!=End::Complete)return false;
+        // Moving tire grips would otherwise sweep the whole map between laps.
+        // Until a no-sweep relocation is proven, persist ground only in the original mode.
+        if(trial.end!=End::Complete || profile(vehicle).wheels)return false;
         previousTicks=ticks;++lap;stage();return true;
     }
     void stage(){
-        trial={};trial.course=course;trial.pos=courseStart(course);
-        params=settings(scene);params.ballFrom=params.ballTo=trial.pos;ticks=0;paused=true;lowRange=false;effort=0;
+        trial={};trial.course=course;trial.vehicle=vehicle;trial.pos=courseStart(course);
+        params=settings(scene);params.ballFrom=params.ballTo=trial.pos;setVehiclePose(params,trial);ticks=0;paused=true;lowRange=false;effort=0;
         minWet=1;maxWet=0;minBed=1;maxBed=0;minGrade=1;maxGrade=-1;
         sim.snapshot(particles);ground=sample();
     }
@@ -134,6 +138,7 @@ struct Run {
         controls.lowRange=lowRange;
         effort=rutResistance(effective,controls.drive);
         trial.advance(controls,params,feedback?&effective:nullptr);
+        setVehiclePose(params,trial);
         sim.step(params,scene.substeps);++ticks;sim.snapshot(particles);
     }
 };
@@ -149,11 +154,24 @@ void render(Bitmap& b,const Run& r,bool top,bool close){
     struct Entry{float depth;const ParticleSample* grain;};
     std::vector<Entry> draw;draw.reserve(r.particles.size()+1);
     for(auto& g:r.particles)draw.push_back({a.depth(g.position),&g});
-    draw.push_back({a.depth(r.trial.pos),nullptr});
+    draw.push_back({a.depth(r.trial.pos)+(profile(r.vehicle).wheels?.07f:0.f),nullptr});
     std::sort(draw.begin(),draw.end(),[](auto x,auto y){return x.depth<y.depth;});
     GdiFlush();
     for(auto e:draw){
         if(!e.grain){
+            if(profile(r.vehicle).wheels){
+                // Simple body silhouette above the four real native tread rings.
+                // This shell is visual only; only the four grip tires contact grains.
+                auto& t=r.trial;
+                auto at=[&](float f,float l,float h){
+                    const float c=std::cos(t.heading),s=std::sin(t.heading);
+                    return a.point({t.pos.x+c*f-s*l,t.pos.y+h+f*std::tan(t.pitch)+l*std::tan(t.roll),t.pos.z+s*f+c*l});
+                };
+                b.polygon({at(-.36f,-.18f,.04f),at(.36f,-.18f,.04f),at(.36f,.18f,.04f),at(-.36f,.18f,.04f)},RGB(188,115,48),RGB(61,50,36));
+                b.polygon({at(-.16f,-.13f,.06f),at(.14f,-.13f,.11f),at(.14f,.13f,.11f),at(-.16f,.13f,.06f)},RGB(64,101,108),RGB(33,51,57));
+                b.line(at(.24f,-.14f,.05f),at(.24f,.14f,.05f),RGB(251,191,91),2);
+                GdiFlush(); continue;
+            }
             auto q=a.point(r.trial.pos); int rad=std::max(4,int(a.scale()*radius+.5f));
             // Armored spherical survey rover. Shell remains a sphere matching the real contact proxy.
             b.disk(q.x,q.y,rad+2,{.29f,.43f,.44f},true);
@@ -195,16 +213,18 @@ void render(Bitmap& b,const Run& r,bool top,bool close){
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
     b.text(18,10,r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     b.text(18,42,L"W/S  Drive / reverse    A/D  Steer    Space  Brake    G  Low range    Tab  Overhead    C  Close view",RGB(165,190,190),15);
-    b.text(18,62,L"1  Overburden   2  Terrace   3  Frost   Enter  Run / pause   L  Re-lap   R  Fresh reset   Esc  Exit",RGB(165,190,190),15);
+    b.text(18,62,L"1  Overburden   2  Terrace   3  Frost   V  Vehicle   Enter  Run / pause   R  Reset   Esc",RGB(165,190,190),15);
     b.fill(0,y,w,114,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
-    std::wstring status=e==End::Complete?L"TRIAL COMPLETE / L TO RE-LAP":e==End::Boundary?L"OUT OF BOUNDS":
+    std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?L"OUT OF BOUNDS":
         e==End::Timeout?L"TRIAL EXPIRED":r.paused?(r.lap>1?L"RUTS RETAINED / ENTER":L"READY / ENTER"):L"RUNNING";
     COLORREF c=e==End::Complete?RGB(101,230,170):e!=End::Running?RGB(250,108,91):RGB(240,194,100);
     b.text(18,y+9,status,c,20,FW_BOLD);
     const auto& gs=courseGates(r.course); std::wstring next=e==End::Running?std::wstring(gs[r.trial.next].name,gs[r.trial.next].name+strlen(gs[r.trial.next].name)):L"---";
     b.text(18,y+38,L"Gates "+std::to_wstring(r.trial.next)+L"/4   Next "+next+L"    Survey "+(r.trial.surveyed?L"FOUND":L"optional")+L"    Lap "+std::to_wstring(r.lap)+L"  "+decimal(r.trial.ticks*stepTime)+L" s",RGB(207,220,220),16);
     b.text(18,y+65,r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
+    auto name=profile(r.vehicle).name;
+    b.text(18,y+87,std::wstring(name,name+strlen(name))+(profile(r.vehicle).wheels?L" / four real kinematic tires / V switches fresh":L" / L retains terrain after finish"),RGB(252,191,100),14,FW_BOLD);
     int bx=std::max(w-264,20);b.text(bx,y+10,L"SPEED "+decimal(std::abs(r.trial.velocity),2)+L" m/s",RGB(180,223,223),16,FW_BOLD);
     b.text(bx,y+37,(r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
     b.text(bx,y+84,(r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
@@ -245,6 +265,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         case WM_KEYDOWN:
             v->input.key(wp,true);if(!(lp&(1LL<<30))){
                 if(wp==VK_RETURN)v->run.paused=!v->run.paused;
+                if(wp=='V'){v->run.selectVehicle(v->run.vehicle==Vehicle::SurveyBall?Vehicle::RidgeBuggy:Vehicle::SurveyBall);v->input.release();}
                 if(wp==VK_TAB)v->top=!v->top;if(wp=='C')v->close=!v->close;if(wp=='G')v->run.lowRange=!v->run.lowRange;
                 if(wp=='1'||wp=='2'||wp=='3'){v->run.select(wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
             }return 0;
@@ -457,6 +478,101 @@ int rangeWitness(){
     r.reset();log<<"reset low "<<r.lowRange<<" effort "<<r.effort<<'\n';
     return high.peak>.1f&&high.loaded>0&&off.peak==0&&dry.peak<high.peak&&high.advance<off.advance&&low.advance>.5f&&low.early>high.early+.04f&&low.earlySpeed>high.earlySpeed+.15f&&!high.bad&&!low.bad&&!off.bad&&!dry.bad&&!r.lowRange&&r.effort==0?0:51;
 }
+int rosterWitness(){
+    setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-roster-witness.txt");
+    auto capture=[&](const char* name){render(bmp,r,false,true);if(!bmp.save(name))throw std::runtime_error("roster capture");};
+    const size_t stock=r.initial.size();Input keys;
+    // Matched legacy and buggy acceleration from normal dry course start.
+    auto straight=[&](){keys.release();keys.key('W',true);r.paused=false;for(int i=0;i<60;++i)r.advance(keys.controls());return r.trial.velocity;};
+    float legacy=straight();
+    r.selectVehicle(Vehicle::RidgeBuggy);
+    bool fresh=r.paused&&r.ticks==0&&r.lap==1&&r.scene.grips.size()==4&&r.initial.size()==stock+216&&r.params.gripCount==4&&!r.params.ball;
+    capture("roster-buggy-start.bmp");
+    float buggy=straight(),turnStart=r.trial.heading;
+    // Ordinary controls turn the front tires, arc the whole rig toward the
+    // wet cut, and stop/reverse. No pose injection or forced goal completion.
+    keys.key('D',true);for(int i=0;i<25;++i)r.advance(keys.controls());keys.key('D',false);
+    float turn=r.trial.heading-turnStart;
+    float peakWet=0;
+    for(int i=0;i<28&&r.trial.end==End::Running;++i){r.advance(keys.controls());peakWet=std::max(peakWet,r.ground.wetFraction);}
+    capture("roster-buggy-drive.bmp");
+    keys.release();keys.key(VK_SPACE,true);float moving=r.trial.velocity;
+    for(int i=0;i<65&&r.trial.end==End::Running;++i)r.advance(keys.controls());
+    float stopped=r.trial.velocity,brakeX=r.trial.pos.x,brakeZ=r.trial.pos.z;
+    keys.release();keys.key('S',true);
+    for(int i=0;i<48&&r.trial.end==End::Running;++i)r.advance(keys.controls());
+    float reverse=std::hypot(r.trial.pos.x-brakeX,r.trial.pos.z-brakeZ);
+    capture("roster-buggy-reverse.bmp");
+    std::vector<ParticleSample> moved,still,reset;r.sim.snapshot(moved,true);const unsigned duration=r.ticks;
+    float gripError=0,turnAngle=r.trial.wheelTurn;
+    for(int i=0;i<4;++i){
+        Vec3 avg{};unsigned n=0;
+        for(size_t at=stock+i*54;at<stock+(i+1)*54;++at){
+            const auto& p=moved[at];
+            if(p.material!=tireMaterial)return 72;
+            avg.x+=p.position.x;avg.y+=p.position.y;avg.z+=p.position.z;++n;
+        }
+        avg.x/=n;avg.y/=n;avg.z/=n;
+        auto q=tirePose(r.trial,i).center;
+        gripError=std::max(gripError,std::hypot(avg.x-q.x,avg.z-q.z)+std::abs(avg.y-q.y));
+    }
+    const Vec3 end=r.trial.pos;const unsigned bad=r.sim.stats().badParticles;
+    const unsigned gates=r.trial.next;const bool noRelap=!r.repeat();
+    const bool running=r.trial.end==End::Running;
+    r.reset();r.paused=false;for(unsigned i=0;i<duration;++i)r.advance({});
+    r.sim.snapshot(still,true);unsigned shifted=0,wetShifted=0,pins=0;
+    for(size_t i=0;i<stock;++i){if(moved[i].id!=still[i].id)return 73;const auto a=moved[i].position,b=still[i].position;
+        float d=std::hypot(a.x-b.x,a.z-b.z)+std::abs(a.y-b.y);
+        if(moved[i].material<=1&&d>.08f){++shifted;wetShifted+=moved[i].material==1;}
+        if(moved[i].material>=2&&d>1e-5f)++pins;
+    }
+    r.reset();r.sim.snapshot(reset,true);unsigned mismatch=0;
+    for(size_t i=0;i<reset.size();++i){const auto a=reset[i].position,b=r.initial[i].position;
+        mismatch+=reset[i].id!=r.initial[i].id||std::hypot(a.x-b.x,a.z-b.z)+std::abs(a.y-b.y)>1e-6f;}
+    bool resetState=r.trial.velocity==0&&r.trial.steerAngle==0&&r.trial.wheelTurn==0&&r.paused&&!r.ticks;
+    r.select(Course::Terrace);bool t=r.trial.vehicle==Vehicle::RidgeBuggy&&r.params.gripCount==4;
+    r.select(Course::Frost);bool f=r.trial.vehicle==Vehicle::RidgeBuggy&&r.params.gripCount==4;
+    r.selectVehicle(Vehicle::SurveyBall);bool old=r.params.ball&&r.params.gripCount==0&&r.scene.grips.empty();
+    r.select(Course::Overburden);bool original=r.initial.size()==stock&&r.params.ball;
+    log<<"fresh="<<fresh<<" total="<<moved.size()<<" stock="<<stock<<" moving_tread=216 legacy_speed="<<legacy
+       <<" buggy_speed="<<buggy<<" steer_yaw="<<turn<<" peak_wet="<<peakWet<<" moving="<<moving
+       <<" stopped="<<stopped<<" reverse="<<reverse<<" gear_grip_error="<<gripError<<" wheel_turn="<<turnAngle
+       <<" gates="<<gates<<" running="<<running<<" end_pos="<<end.x<<","<<end.y<<","<<end.z
+       <<" stock_displaced_gt8cm="<<shifted<<" wet_displaced_gt8cm="<<wetShifted<<" moved_pins="<<pins<<" bad="<<bad
+       <<" reset_mismatch="<<mismatch<<" reset_state="<<resetState<<" course_switch="<<(t&&f&&old&&original)
+       <<" no_unsafe_repeat="<<noRelap<<" duration="<<duration<<"\n";
+    // One genuinely new full buggy course, ordinary inputs from the authored Frost start.
+    // The pilot exists only in the offscreen witness; gameplay is freely steerable.
+    r.select(Course::Frost);r.selectVehicle(Vehicle::RidgeBuggy);r.paused=false;keys.release();
+    float peak=0,wetMax=0,gradeMin=0,gpuSum=0;
+    unsigned peakAwake=0,sampled=0,wetTicks=0;
+    for(unsigned i=0;i<900&&r.trial.end==End::Running;++i){
+        const auto g=courseGates(r.course)[r.trial.next];
+        float heading=std::atan2(g.z-r.trial.pos.z,g.x-r.trial.pos.x);
+        float error=std::remainder(heading-r.trial.heading,6.2831853f);
+        float desire=std::clamp(error*2.0f,-1.f,1.f),phase=float((i*37)%100)/100.f;
+        keys.key('A',desire<0&&phase<-desire);keys.key('D',desire>0&&phase<desire);
+        // Keep enough speed to change heading, but ease up on a big approach error.
+        float cap=std::abs(error)>.36f?2.1f:4.0f;
+        keys.key('W',r.trial.velocity<cap);keys.key(VK_SPACE,r.trial.velocity>cap+.3f);
+        r.advance(keys.controls());
+        const auto stats=r.sim.stats();peakAwake=std::max(peakAwake,stats.awake);
+        if(stats.gpuMs>0){gpuSum+=stats.gpuMs;++sampled;}
+        peak=std::max(peak,r.trial.velocity);wetMax=std::max(wetMax,r.ground.wetFraction);
+        gradeMin=std::min(gradeMin,r.ground.grade);wetTicks+=r.ground.wetFraction>.5f;
+        if(i==110)capture("roster-buggy-frost.bmp");
+    }
+    capture("roster-buggy-frost-finish.bmp");
+    bool finished=r.trial.end==End::Complete&&r.trial.next==4&&!r.sim.stats().badParticles;
+    bool relapRejected=!r.repeat(); // Actual completed buggy attempt, not a mid-run rejection.
+    log<<"frost_finished="<<finished<<" gates="<<r.trial.next<<" ticks="<<r.ticks<<" peak_speed="<<peak
+       <<" wetMax="<<wetMax<<" wetTicks="<<wetTicks<<" min_grade="<<gradeMin<<" awakePeak="<<peakAwake
+       <<" meanReportedGpuMs="<<(sampled?gpuSum/sampled:0)<<" gpuSamples="<<sampled<<" particles="<<r.particles.size()
+       <<" bad="<<r.sim.stats().badParticles<<" relapAfterFinishRejected="<<relapRejected<<" end="<<int(r.trial.end)
+       <<" pos="<<r.trial.pos.x<<","<<r.trial.pos.z<<"\n";
+    return fresh&&buggy>legacy+.45f&&turn>.2f&&moving>.25f&&std::abs(stopped)<.05f&&reverse>.12f&&
+        gripError<.035f&&shifted>40&&!pins&&!bad&&!mismatch&&resetState&&t&&f&&old&&original&&noRelap&&running&&finished&&relapRejected?0:71;
+}
 int frostWitness(){
     setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream report("mudlark-frost-witness.txt");
     auto capture=[&](const char* name,bool top,bool close){render(bmp,r,top,close);if(!bmp.save(name))throw std::runtime_error("capture write");};
@@ -506,6 +622,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--roster-witness")return rosterWitness();
     if(std::wstring(args)==L"--range-witness")return rangeWitness();
     if(std::wstring(args)==L"--witness")return witness();
     if(std::wstring(args)==L"--terrace-witness")return terraceWitness();
@@ -516,4 +633,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}

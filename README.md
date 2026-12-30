@@ -25,3 +25,6 @@ come from simulated particles; both lines, reverse recovery and exact retry
 have native offscreen evidence in the [journal](docs/MUDLARK-JOURNAL.md).
 
 **Frost Runout (3)** is the third course: downhill gravel shoulder versus loose snow drift. **L** stages a fresh clock and gates on the existing live ground after finishing any of the three trials. Prior lap time appears next to the current terrain readout. **R** or changing course restores fresh terrain.
+
+
+**Ridge Buggy (roster Stage A):** press **V** to toggle the original Survey Ball and the new fast experimental buggy, retaining the selected course but staging a fresh world. The buggy replaces the central collider with four native rotating held-tread contacts (216 actual solver grains), a rate-limited steering rack, distinct speed/traction, and live wheel-local ground measurements influencing chassis pitch/roll and driving. The body silhouette is visualization only; the tires are real solver contacts. This remains **kinematic terrain-sampled driving**, not measured suspension/rigid-body force integration. Enter starts, G selects low range, R resets. The three original courses remain selectable. L persistent re-lap is supported only on the Survey Ball for now; moving grip relocation without a terrain sweep must be proven before enabling it on the buggy.

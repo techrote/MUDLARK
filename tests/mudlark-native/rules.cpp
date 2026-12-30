@@ -1,5 +1,5 @@
 #include "drive.h"
-#include "mudlark_ground.h"
+#include "mudlark_roster.h"
 #include <cstdio>
 #include <stdexcept>
 static void require(bool p,const char* what){if(!p) throw std::runtime_error(what);}
@@ -67,5 +67,21 @@ int main() try {
     require(gravelRun.velocity>snowRun.velocity+.85f,"native material specific rolling response");
     require(frostGates[3].x>3&&courseMarker(Course::Frost).z!=marker.z,"distinct frost finish and survey");
     printf("frost grains %zu, matched downhill gravel/snow speeds %.3f/%.3f\n",ice.pos.size(),gravelRun.velocity,snowRun.velocity);
+    const Scene baseline=overburden();
+    Scene buggy=baseline;addVehicle(buggy,Vehicle::RidgeBuggy,Course::Overburden);
+    require(buggy.grips.size()==4&&buggy.pos.size()==baseline.pos.size()+216,"actual native tread setup");
+    for(size_t i=baseline.pos.size();i<buggy.pos.size();++i){
+        require((buggy.phase[i]&255u)==tireMaterial&&(buggy.phase[i]&kFlagPinned),"held tyre identity");
+    }
+    Trial fast,ball;fast.vehicle=Vehicle::RidgeBuggy;
+    GroundFeedback flat=dry,slurry=clay;slurry.support=.5f;slurry.frontRise=.15f;
+    Trial stuck=fast;
+    for(int i=0;i<60;++i){fast.advance({1,0,false},p,&flat);ball.advance({1,0,false},p,&flat);stuck.advance({1,0,false},p,&slurry);}
+    require(fast.velocity>ball.velocity+.5f&&fast.velocity>stuck.velocity+.8f,"buggy dry fast / wet traction");
+    setVehiclePose(p,fast);require(!p.ball&&p.gripCount==4,"only four native contact grips");
+    setVehiclePose(p,ball);require(p.ball&&p.gripCount==0,"legacy contact intact");
+    Trial stationary;stationary.vehicle=Vehicle::RidgeBuggy;for(int i=0;i<30;++i)stationary.advance({0,1,false},p,&flat);
+    require(std::abs(stationary.heading)<.001f&&stationary.steerAngle>.4f,"steering rack rather than in-place yaw");
+    printf("roster: legacy %.2f, buggy dry %.2f wet %.2f, 4 tire grips\n",ball.velocity,fast.velocity,stuck.velocity);
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

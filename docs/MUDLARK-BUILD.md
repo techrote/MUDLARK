@@ -130,3 +130,10 @@ directory. The test starts at the wet cut edge of actual Overburden terrain
 on the native solver; identical constant forward inputs compare high, low,
 resistance-disabled and dry controls. It writes two real GDI captures and a
 receipt. This is a local physics/controller test, not human gameplay.
+
+
+### Ridge Buggy roster witness (standalone only)
+
+At the normal standalone native entry, **V** stages the opposite vehicle profile on the selected course; 1/2/3 stage each original course with the selected vehicle. R fresh-resets the vehicle/scene. V returns to the Survey Ball's original collider and control contract. Enter run/pause, WASD/arrows, Space brake, G low range, and Tab/C views unchanged. The buggy drives four actual native held-grain tire grips, samples ground around those contacts, and uses a separate drive/steering policy. It does not solve independent wheel forces, suspension or wheel torque; chassis shell is visual only. The original Vulkan game mode still defaults to Survey Ball.
+
+Run `--roster-witness` from an isolated writable directory with the same SM75 build as above. It exercises normal binary controls and compares the new vehicle's acceleration with the legacy vehicle, turns into actual wet stock, brakes and reverses, contrasts native grain positions against a stationary run, validates each wheel's actual native centroid, checks exact fresh reset and course/profile switching, then completes a fresh Frost Runout through normal binary inputs. Prints actual stock/active count and reported GPU step clock for the latter. Exit zero is native/offscreen evidence, not physical keyboard/human input or FPS. L after completed buggy trial is explicitly refused to protect the existing terrain against interpolated cross-map grip movement. L remains available in the legacy mode.
