@@ -83,5 +83,11 @@ int main() try {
     Trial stationary;stationary.vehicle=Vehicle::RidgeBuggy;for(int i=0;i<30;++i)stationary.advance({0,1,false},p,&flat);
     require(std::abs(stationary.heading)<.001f&&stationary.steerAngle>.4f,"steering rack rather than in-place yaw");
     printf("roster: legacy %.2f, buggy dry %.2f wet %.2f, 4 tire grips\n",ball.velocity,fast.velocity,stuck.velocity);
+    Scene crawler=baseline;addVehicle(crawler,Vehicle::MarshCrawler,Course::Overburden);
+    require(crawler.grips.size()==8&&crawler.pos.size()==baseline.pos.size()+120,"eight native tread pads");
+    Trial skid;skid.vehicle=Vehicle::MarshCrawler;
+    for(int i=0;i<50;++i)skid.advance({0,1,false},p,&flat);
+    require(skid.heading>.5f&&std::abs(skid.velocity)<.001f&&skid.leftTrack>0&&skid.rightTrack<0,"opposed track pivot");
+    setVehiclePose(p,skid);require(p.gripCount==8&&!p.ball,"track grips");
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

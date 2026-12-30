@@ -21,14 +21,15 @@ constexpr std::array<Gate,4> gates{{
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
 enum class Course { Overburden, Terrace, Frost };
-enum class Vehicle { SurveyBall, RidgeBuggy };
+enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
+inline constexpr Vehicle nextVehicle(Vehicle v){return v==Vehicle::SurveyBall?Vehicle::RidgeBuggy:v==Vehicle::RidgeBuggy?Vehicle::MarshCrawler:Vehicle::SurveyBall;}
 struct DriveProfile {
     const char* name;
     float highSpeed, wetSpeedLoss, reverseSpeed, accel, brake, lowSpeed, yaw, wheelbase, halfTrack, wheelRadius, wheelDrop;
     bool wheels;
 };
 inline constexpr DriveProfile profile(Vehicle v) {
-    return v==Vehicle::RidgeBuggy ?
+    return v==Vehicle::MarshCrawler ? DriveProfile{"MARSH CRAWLER",2.05f,.48f,1.35f,3.8f,6.8f,1.25f,1.45f,.62f,.28f,.164f,.075f,true} : v==Vehicle::RidgeBuggy ?
         DriveProfile{"RIDGE BUGGY",3.75f,2.10f,1.15f,4.8f,5.8f,1.10f,2.0f,.60f,.245f,.192f,.075f,true} :
         DriveProfile{"SURVEY BALL",2.42f,.99f,1.05f,3.5f,6.2f,.95f,2.28f,0,0,radius,0,false};
 }
@@ -94,6 +95,7 @@ struct Trial {
     Course course=Course::Overburden;
     Vehicle vehicle=Vehicle::SurveyBall;
     float pitch=0,roll=0,wheelTurn=0,steerAngle=0;
+    float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
     bool surveyed=false;
@@ -134,7 +136,23 @@ struct Trial {
             else desired*=1.f-.75f*rim;
         }
         const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
-        if(v.wheels){
+        if(vehicle==Vehicle::MarshCrawler){
+            float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;
+            float cap=controls.lowRange?v.lowSpeed:v.highSpeed-v.wetSpeedLoss*drag;
+            float steer=controls.steer*.79f;
+            float grade=feedback?feedback->grade*(controls.drive<0?-1.f:1.f):0.f;
+            float drive=controls.drive*cap*std::clamp(1.f-.65f*grade,.7f,1.15f)*(1.f-(controls.lowRange?.09f:.36f)*rim);
+            float limit=controls.lowRange?1.45f:cap;
+            float grip=(.65f+.35f*support)*(1.f-.20f*drag);
+            float rate=(controls.brake?v.brake:v.accel)*grip*stepTime;
+            float l=controls.brake?0.f:std::clamp(drive+steer,-limit,limit);
+            float r=controls.brake?0.f:std::clamp(drive-steer,-limit,limit);
+            leftTrack+=std::clamp(l-leftTrack,-rate,rate);rightTrack+=std::clamp(r-rightTrack,-rate,rate);
+            velocity=(leftTrack+rightTrack)*.5f;
+            heading=std::remainder(heading+std::clamp((leftTrack-rightTrack)/(2*v.halfTrack),-v.yaw,v.yaw)*grip*stepTime,6.2831853f);
+            leftTravel=std::remainder(leftTravel+leftTrack*stepTime/.24f,6.2831853f);rightTravel=std::remainder(rightTravel+rightTrack*stepTime/.24f,6.2831853f);
+            if(feedback){pitch+=std::clamp(feedback->pitch-pitch,-.025f,.025f);roll+=std::clamp(feedback->roll-roll,-.025f,.025f);}
+        }else if(v.wheels){
             // A different drive policy: speed and steering retain momentum; wheel-lane
             // wetness, broad bank and support loss trade speed for traction. Kinematic.
             const float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;

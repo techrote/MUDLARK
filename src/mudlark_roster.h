@@ -22,6 +22,15 @@ inline Pose tirePose(const Trial& t,int i){
              t.pos.z+s*longitudinal+c*lateral};
     return {pos,quatMultiply(yawQuat(t.heading+(i<2?t.steerAngle:0.f)),rollQuat(t.wheelTurn)),0};
 }
+constexpr int trackPadCount=8, grainsPerPad=15;
+inline Pose trackPose(const Trial& t,int i){
+    const auto v=profile(t.vehicle);
+    const float a=i%4*1.5707963f-(i<4?t.leftTravel:t.rightTravel)-1.5707963f;
+    float x=.30f*std::cos(a),y=.125f*std::sin(a),z=i<4?-v.halfTrack:v.halfTrack;
+    float c=std::cos(t.heading),sn=std::sin(t.heading);
+    return {{t.pos.x+c*x-sn*z,t.pos.y-v.wheelDrop+y+x*std::tan(t.pitch)+z*std::tan(t.roll),t.pos.z+sn*x+c*z},
+        quatMultiply(yawQuat(t.heading),rollQuat(-std::atan2(.125f*std::cos(a),-.30f*std::sin(a)))),0};
+}
 inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
     if(!profile(vehicle).wheels)return;
     Trial t;t.vehicle=vehicle;t.course=course;t.pos=courseStart(course);
@@ -30,6 +39,18 @@ inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
     auto& m=s.mat[tireMaterial];m.friction=.90f;m.rolling=.30f;
     m.color[0]=.23f;m.color[1]=.29f;m.color[2]=.32f;
     s.gripped|=1u<<tireMaterial;
+    if(vehicle==Vehicle::MarshCrawler){
+        s.matName[tireMaterial]="Held crawler tread";m.friction=.98f;
+        for(int i=0;i<trackPadCount;++i){
+            Pose p=trackPose(t,i);s.grips.push_back(p);s.pulls.push_back({{},0});
+            float a=i%4*1.5707963f-1.5707963f;
+            float slope=std::atan2(.125f*std::cos(a),-.30f*std::sin(a));
+            for(int x=-2;x<=2;++x)for(int z=-1;z<=1;++z){
+                s.pos.push_back({p.center.x+x*.050f*std::cos(slope),p.center.y+x*.050f*std::sin(slope),p.center.z+z*.065f,tireGrain});
+                s.vel.push_back({0,0,0,0});s.phase.push_back(makePhase(tireMaterial,heldBy(i),uint32_t(i*257+(x+2)*17+z+1)));
+            }
+        }return;
+    }
     // Three overlapping tread rings: actual native particles pinned to four moving
     // grips, not a tyre texture or a hidden central collider.
     constexpr int ring=18;
@@ -46,8 +67,8 @@ inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
 }
 inline void setVehiclePose(SimParams& p,const Trial& t){
     p.ball=!profile(t.vehicle).wheels;
-    p.gripCount=p.ball?0:wheelCount;
-    for(int i=0;i<p.gripCount;++i)p.grips[i]=tirePose(t,i);
+    p.gripCount=p.ball?0:t.vehicle==Vehicle::MarshCrawler?trackPadCount:wheelCount;
+    for(int i=0;i<p.gripCount;++i)p.grips[i]=t.vehicle==Vehicle::MarshCrawler?trackPose(t,i):tirePose(t,i);
 }
 inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,const Trial& t){
     const auto v=profile(t.vehicle);std::array<Pose,wheelCount> poses{};
@@ -56,9 +77,9 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
     // and bank samples use the actual material rather than authored height maps.
     float top[wheelCount][9]{},forward[wheelCount][9]{},backward[wheelCount][9]{};
     unsigned count[wheelCount]{},wet=0,total=0;
-    constexpr float reach=.13f, offset=.16f;
+    const float reach=t.vehicle==Vehicle::MarshCrawler?.20f:.13f, offset=.16f;
     const float c=std::cos(t.heading),s=std::sin(t.heading);
-    auto bin=[](float x,float z){return std::clamp(int((x+reach)/(2*reach)*3),0,2)+3*std::clamp(int((z+reach)/(2*reach)*3),0,2);};
+    auto bin=[&](float x,float z){return std::clamp(int((x+reach)/(2*reach)*3),0,2)+3*std::clamp(int((z+reach)/(2*reach)*3),0,2);};
     for(const auto& p:grains){
         if(p.material>2 || std::abs(p.position.x-t.pos.x)>.75f || std::abs(p.position.z-t.pos.z)>.75f)continue;
         for(int i=0;i<wheelCount;++i){
