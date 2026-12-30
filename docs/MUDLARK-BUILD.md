@@ -89,3 +89,16 @@ lines, the moved terrain, matched stationary and grade-disabled comparisons,
 braking/reverse, edge failure, exact reset, and switching both trials. This
 uses the same renderer and keyboard action state without foreground input.
 Native proxy remains kinematic, not a wheel/contact-force simulation.
+
+### Frost Runout (third standalone trial)
+
+Press **3** for a faster downhill run with a firm gravel shoulder and a
+finite snow drift covering the optional survey. Enter starts, Space brakes
+and S reverses; the same controls, camera and reset work in all three
+courses. Run `--frost-witness` from a writable disposable directory for
+actual native offscreen frames and a receipt. Distinct player-controlled
+lines must finish through the same four gates; the snow route must spend
+more than 80 ticks in majority-snow contact, the gravel line fewer than
+60. The interaction changes actual native Snow grain positions; there
+is no authored animation or scripted vehicle path in gameplay. The
+vehicle is still a terrain-sampled kinematic proxy.

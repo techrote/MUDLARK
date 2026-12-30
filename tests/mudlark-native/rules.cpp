@@ -43,5 +43,15 @@ int main() try {
     require(downhill.velocity>uphill.velocity+.5f,"slope traction directional effect");
     require(terraceGates[0].x!=gates[0].x,"course gate identities");
     printf("terrace grains %zu, slope positive/negative speeds %.3f/%.3f\n",stepped.pos.size(),uphill.velocity,downhill.velocity);
+    const Scene ice=frost();
+    require(ice.pos.size()>25000&&ice.mat[1].model==Model::Snow&&ice.mat[1].density<ice.mat[0].density,"native frost stock");
+    require(frostBed(-4,-1.1f)-frostBed(3.5f,.9f)>.25f&&courseStart(Course::Frost).y>start.y+.25f,"physical frost descent");
+    Trial gravelRun,snowRun;gravelRun.course=snowRun.course=Course::Frost;
+    gravelRun.pos=snowRun.pos=courseStart(Course::Frost);
+    GroundFeedback gravel=dn,snow=dn;snow.wetFraction=1;
+    for(int i=0;i<60;++i){gravelRun.advance({1,0,false},p,&gravel);snowRun.advance({1,0,false},p,&snow);}
+    require(gravelRun.velocity>snowRun.velocity+.85f,"native material specific rolling response");
+    require(frostGates[3].x>3&&courseMarker(Course::Frost).z!=marker.z,"distinct frost finish and survey");
+    printf("frost grains %zu, matched downhill gravel/snow speeds %.3f/%.3f\n",ice.pos.size(),gravelRun.velocity,snowRun.velocity);
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

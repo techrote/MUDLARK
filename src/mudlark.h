@@ -20,7 +20,7 @@ constexpr std::array<Gate,4> gates{{
 }};
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
-enum class Course { Overburden, Terrace };
+enum class Course { Overburden, Terrace, Frost };
 constexpr std::array<Gate,4> terraceGates{{
     {-2.78f,-1.15f,.59f,"RAMP"},
     { 2.46f,-.69f,.70f,"SPUR"},
@@ -28,8 +28,26 @@ constexpr std::array<Gate,4> terraceGates{{
     { -.52f, 1.14f,.72f,"FINISH"}
 }};
 constexpr Gate terraceMarker{-.14f,.10f,.38f,"BOG SURVEY"};
-inline const auto& courseGates(Course c) { return c==Course::Terrace?terraceGates:gates; }
-inline Gate courseMarker(Course c) { return c==Course::Terrace?terraceMarker:marker; }
+constexpr std::array<Gate,4> frostGates{{
+    {-3.02f,-1.10f,.58f,"CREST"},
+    {-.75f,-.63f,.75f,"GULLY"},
+    {1.48f,-.05f,.72f,"RUNOUT"},
+    {3.65f,.88f,.74f,"FINISH"}
+}};
+constexpr Gate frostMarker{.15f,.39f,.41f,"DRIFT SURVEY"};
+inline const auto& courseGates(Course c) { return c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
+inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
+inline float frostBed(float x,float z) {
+    // Actual pinned downslope support, with a shoulder ridge and smoother runout.
+    float high=.32f*std::clamp((2.9f-x)/7.2f,0.f,1.f);
+    float shoulder=.065f*std::max(0.f,1.f-std::abs(z+1.45f)/.62f);
+    return .026f*std::floor((high+shoulder)/.026f+.5f);
+}
+inline bool frostSnow(float x,float z) {
+    float a=(x+.14f)/2.5f,b=(z-.12f)/.95f;
+    return a*a+b*b<1.f;
+}
+inline Vec3 courseStart(Course c) { return c==Course::Frost?Vec3{start.x,.64f,start.z}:start; }
 // Authored terraces are physically built from pinned native grains, not a hidden collision map.
 inline float terraceBed(float x,float z) {
     auto pulse=[](float v,float c,float r){return std::max(0.f,1.f-std::abs(v-c)/r);};
@@ -73,11 +91,17 @@ struct Trial {
         controls.drive=std::clamp(controls.drive,-1.f,1.f);
         controls.steer=std::clamp(controls.steer,-1.f,1.f);
         ++ticks;
-        const bool wet=course==Course::Terrace?terraceMud(pos.x,pos.z):spoil(pos.x,pos.z);
+        const bool wet=course==Course::Frost?frostSnow(pos.x,pos.z):course==Course::Terrace?terraceMud(pos.x,pos.z):spoil(pos.x,pos.z);
         const float drag=feedback ? std::clamp(feedback->wetFraction,0.f,1.f) : float(wet);
         spoilTicks+=wet;
         float desired=controls.brake ? 0.f :
             controls.drive * (controls.drive<0 ? 1.05f : (feedback ? 2.42f-.99f*drag : wet ? 1.43f : 2.42f));
+        if(course==Course::Frost&&feedback&&!controls.brake){
+            // Loose snow limits drive and steering; gravity assists descending firm ground.
+            const float uphill=std::clamp(feedback->grade*(controls.drive<0?-1.f:1.f),-.30f,.45f);
+            if(controls.drive>0)desired=controls.drive*(3.05f-1.35f*drag);
+            desired*=std::clamp(1.f-1.7f*uphill,.52f,1.42f);
+        }
         if(course==Course::Terrace&&feedback&&!controls.brake){
             const float uphill=std::clamp(feedback->grade*(controls.drive<0?-1.f:1.f),-.30f,.45f);
             // Bounded live ground effect: uphill is expensive; deep wet stock amplifies the loss.
@@ -189,6 +213,38 @@ inline Scene terrace() {
     for(int i=0;i<30;++i){
         float a=i*(6.2831853f/30);
         add(terraceMarker.x+.50f*std::cos(a),.065f,terraceMarker.z+.50f*std::sin(a),grain,5,true);
+    }
+    return s;
+}
+inline Scene frost() {
+    Scene s; s.boxMin={minX,0,minZ};s.boxMax={maxX,2.1f,maxZ};s.substeps=20;s.matCount=6;
+    constexpr const char* names[]={"Loose slate gravel","Snow drift","Frozen stone","Survey stakes","Finish posts","Survey lamp"};
+    constexpr float palette[][3]={{.41f,.48f,.52f},{.84f,.93f,.97f},{.19f,.27f,.35f},{.98f,.69f,.17f},{.33f,.86f,.76f},{.43f,.69f,.94f}};
+    for(int i=0;i<s.matCount;++i){s.matName[i]=names[i];for(int j=0;j<3;++j)s.mat[i].color[j]=palette[i][j];}
+    s.mat[0].friction=.46f;s.mat[0].rolling=.12f;
+    auto& snow=s.mat[1];snow.model=Model::Snow;snow.friction=.54f;snow.rolling=.24f;snow.density=.40f;snow.stick=.08f;snow.stickBreak=.08f;
+    uint32_t rng=0x4c3f296a;
+    auto add=[&](float x,float y,float z,float r,int mat,bool pinned){
+        rng=rng*1664525u+1013904223u;s.pos.push_back({x,y,z,r});s.vel.push_back({0,0,0,0});
+        s.phase.push_back(makePhase(mat,pinned?kFlagPinned:0,rng>>16));
+    };
+    for(int iz=0;iz<82;++iz)for(int ix=0;ix<173;++ix){
+        float x=minX+.1f+ix*.0518f,z=minZ+.09f+iz*.0518f,h=frostBed(x,z);
+        bool drift=frostSnow(x,z);
+        if(h>.001f)add(x,grain+h,z,grain,2,true);
+        int layers=drift?3:1;
+        for(int l=0;l<layers;++l)add(x+(l&1)*.010f,grain+h+(h>.001f?.052f:0.f)+l*.046f,z,grain,drift?1:0,false);
+    }
+    for(size_t i=0;i<frostGates.size();++i){
+        auto g=frostGates[i];int mat=i+1==frostGates.size()?4:3;
+        for(float side:{-1.f,1.f})for(int h=0;h<12;++h){
+            float z=g.z+side*(g.radius+.08f);
+            add(g.x,grain+frostBed(g.x,z)+h*.049f,z,grain,mat,true);
+        }
+    }
+    for(int i=0;i<30;++i){float a=i*(6.2831853f/30);
+        float x=frostMarker.x+.50f*std::cos(a),z=frostMarker.z+.50f*std::sin(a);
+        add(x,frostBed(x,z)+.075f,z,grain,5,true);
     }
     return s;
 }

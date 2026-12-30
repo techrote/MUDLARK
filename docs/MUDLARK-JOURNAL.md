@@ -101,3 +101,24 @@ Final native --terrace-witness exit 0:
 Next: a genuinely different snow/gravel downhill or erodible ridge clearance
 trial, optionally persistent lap ruts; improve close-up wheel/rover art and
 normal manual play after an evaluator host is available.
+
+### Frost Runout — third course
+
+Native finite stock 31,814 grains, pinned descending bed and gravel shoulder,
+actual Snow model. Offscreen DevRig SM75/CUDA 12.8.93, final witness exit 0:
+- Gravel four gates, no survey, 184 ticks, 24 snow-contact ticks,
+  peak 3.483 m/s, vertical drop 0.343 m.
+- Snow drift four gates, survey, 209 ticks, 112 snow-contact ticks,
+  peak 3.487 m/s, vertical drop 0.306 m.
+- 596 Snow grains shifted over 8 cm vs stationary scene; zero pins moved,
+  zero bad particles. Brake from 3.351 m/s to zero, reverse from -0.844 to
+  -1.624 m, recovery succeeded, edge failure succeeded; zero reset mismatch,
+  1/2/3 course switch succeeded.
+- Host rules passed: original 429/552 road/cut ticks, Terrace grade
+  1.863/2.977 m/s, Frost matched downhill gravel/snow 3.500/2.278 m/s.
+- Inspected 1280x820 native start, shoulder descent and drift finish:
+  visible slope, snow field, rover and actual carved rut. A repeat returned
+  similar but not bit-identical dynamic grains. No human input, Vulkan,
+  AMD or wheel-force qualification claimed.
+- Next: persistent lap-rut variant if useful, improved wheel/rover art and
+  normal manual play qualification; retain independent course reset.
