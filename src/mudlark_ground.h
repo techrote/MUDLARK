@@ -5,13 +5,25 @@
 namespace mudlark {
 // An inexpensive, bounded footprint measurement from the solver snapshot.
 // This is support/traction feedback for a kinematic ball, not a rigid-body force solve.
-inline GroundFeedback measureGround(const std::vector<ParticleSample>& particles,Vec3 position){
-    float top[9]{}; unsigned count=0, wet=0;
+inline GroundFeedback measureGround(const std::vector<ParticleSample>& particles,Vec3 position,float heading=0){
+    float top[9]{},rim[2][9]{}; unsigned count=0, wet=0;
+    const float hx=std::cos(heading),hz=std::sin(heading);
     constexpr float reach=.23f;
     for (const auto& p: particles) {
         if(p.material>2) continue; // ignore survey lamps and posts
         const float dx=p.position.x-position.x,dz=p.position.z-position.z;
-        if(dx*dx+dz*dz>reach*reach || p.position.y>position.y+.075f) continue;
+        if(dx*dx+dz*dz>.49f*.49f||p.position.y>position.y+.075f)continue;
+        const float forward=dx*hx+dz*hz,lateral=dz*hx-dx*hz;
+        // Sample a close sector in each direction. The median of nine bins
+        // rejects a single airborne grain and reports a broad bank, not a spike.
+        for(int i=0;i<2;++i){
+            float d=(i? -forward:forward)-.29f;
+            if(std::abs(d)<.15f&&std::abs(lateral)<.18f){
+                int k=std::clamp(int((d+.15f)/.30f*3),0,2)+3*std::clamp(int((lateral+.18f)/.36f*3),0,2);
+                rim[i][k]=std::max(rim[i][k],p.position.y+p.radius);
+            }
+        }
+        if(dx*dx+dz*dz>reach*reach) continue;
         int ix=std::clamp(int((dx+reach)/(2*reach)*3),0,2), iz=std::clamp(int((dz+reach)/(2*reach)*3),0,2);
         top[iz*3+ix]=std::max(top[iz*3+ix],p.position.y+p.radius);
         ++count; wet+=p.material==1;
@@ -21,7 +33,9 @@ inline GroundFeedback measureGround(const std::vector<ParticleSample>& particles
     float moisture=count?float(wet)/count:0.f;
     float surface=std::clamp(top[4],0.f,.30f);
     const float sink=.018f+.065f*moisture;
-    return {std::clamp(radius+surface-sink,.255f,.44f),moisture,surface,count};
+    std::sort(std::begin(rim[0]),std::end(rim[0]));std::sort(std::begin(rim[1]),std::end(rim[1]));
+    return {std::clamp(radius+surface-sink,.255f,.44f),moisture,surface,count,0,
+        std::max(0.f,rim[0][4]-surface),std::max(0.f,rim[1][4]-surface)};
 }
 
 inline GroundFeedback measureTerrace(const std::vector<ParticleSample>& particles,Vec3 position,float heading){
@@ -47,6 +61,7 @@ inline GroundFeedback measureTerrace(const std::vector<ParticleSample>& particle
     float moisture=count?float(wet)/count:0.f;
     float surface=std::clamp(top[4],0.f,.46f);
     return {std::clamp(radius+surface-.018f-.065f*moisture,.255f,.65f),moisture,surface,count,
-        std::clamp((ahead[9]-behind[9])/(2*offset),-.45f,.45f)};
+        std::clamp((ahead[9]-behind[9])/(2*offset),-.45f,.45f),
+        std::max(0.f,ahead[9]-surface),std::max(0.f,behind[9]-surface)};
 }
 }

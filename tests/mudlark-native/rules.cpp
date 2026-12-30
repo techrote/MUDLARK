@@ -35,6 +35,20 @@ int main() try {
     for(int i=0;i<12;++i){dryT.advance({1,0,false},p,&dry);clayT.advance({1,0,false},p,&clay);}
     require(dryT.velocity>clayT.velocity && clayT.pos.y>dryT.pos.y,"measured handling response");
     printf("ground feedback: dry %.3f m, wet %.3f m; dry/wet speed %.3f/%.3f\n",dry.targetY,clay.targetY,dryT.velocity,clayT.velocity);
+    // One broad forward lip produces a directional measured load in loose stock.
+    std::vector<ParticleSample> rut;
+    for(int z=-2;z<=2;++z)for(int x=-2;x<=2;++x)
+        rut.push_back({unsigned(rut.size()),{x*.08f,.026f,z*.08f},{0,0,0},.026f,1,0});
+    for(int z=-1;z<=1;++z)for(int x=-1;x<=1;++x)
+        rut.push_back({unsigned(rut.size()),{.29f+x*.10f,.20f,z*.12f},{0,0,0},.026f,1,0});
+    auto bank=measureGround(rut,{0,.29f,0},0);
+    require(bank.frontRise>.14f&&bank.rearRise<.03f,"directional native rim sampler");
+    require(rutResistance(bank,1)>.7f&&rutResistance(bank,-1)==0,"forward and reverse load");
+    Trial high,low;for(int i=0;i<60;++i){high.advance({1,0,false,false},p,&bank);low.advance({1,0,false,true},p,&bank);}
+    require(low.velocity>high.velocity+.15f&&low.velocity<=.95f,"crawl under bank load");
+    bank.wetFraction=0;
+    high={};low={};for(int i=0;i<60;++i){high.advance({1,0,false,false},p,&bank);low.advance({1,0,false,true},p,&bank);}
+    require(high.velocity>low.velocity+1.f&&rutResistance(bank,1)==0,"dry speed tradeoff");
     const Scene stepped=terrace();
     require(stepped.pos.size()>20000&&std::abs(terraceBed(0,-1.25f)-terraceBed(-4.05f,-1.25f))>.15f,"native raised terrace geometry");
     Trial uphill,downhill;uphill.course=downhill.course=Course::Terrace;

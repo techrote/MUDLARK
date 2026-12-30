@@ -70,9 +70,14 @@ inline bool within(Vec3 p, Gate g) {
 
 struct Controls {
     float drive=0, steer=0; // [-1,1]
-    bool brake=false;
+    bool brake=false, lowRange=false;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; };
+inline float rutResistance(const GroundFeedback& g, float drive) {
+    // Bounded terrain-sampled resistance, not a measured contact impulse.
+    float lip=drive<0?g.rearRise:g.frontRise;
+    return std::clamp((lip-.025f)/.15f,0.f,1.f)*std::clamp(g.wetFraction,0.f,1.f);
+}
 struct Trial {
     Vec3 pos=start;
     Course course=Course::Overburden;
@@ -107,7 +112,15 @@ struct Trial {
             // Bounded live ground effect: uphill is expensive; deep wet stock amplifies the loss.
             desired*=std::clamp(1.f-1.15f*uphill-.25f*drag,.40f,1.25f);
         }
-        const float delta=(controls.brake ? 6.2f : (feedback ? 3.5f-1.1f*drag : wet ? 2.4f : 3.5f))*stepTime;
+        // Low range trades traversal speed for maintaining crawl at a measured loose bank.
+        // Both ranges respond to the same live material and directional rim; no hidden collider.
+        const float rim=feedback?rutResistance(*feedback,controls.drive):0.f;
+        if(feedback&&!controls.brake){
+            if(controls.lowRange)desired=std::clamp(desired,-.95f,.95f)*(1.f-.12f*rim);
+            else desired*=1.f-.75f*rim;
+        }
+        const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
+        const float delta=(controls.brake ? 6.2f : accel)*stepTime;
         velocity+=std::clamp(desired-velocity,-delta,delta);
         const float yawRate=(feedback ? 2.28f-.73f*drag : wet ? 1.55f : 2.28f) * (.36f+.64f*std::min(1.f,std::abs(velocity)));
         heading=std::remainder(heading + controls.steer*yawRate*stepTime*(velocity<-.05f?-1.f:1.f),6.2831853f);

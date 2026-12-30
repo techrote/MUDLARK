@@ -49,7 +49,7 @@ does not currently have the Vulkan SDK/shader compiler.
 - DevRig GTX 1650 Super, CUDA 12.8.93/SM75/MSVC 19.44 Release.
   Final executable witness: 26,683 real grains; four gates and optional
   survey completed in 487 control ticks (8.12 simulated seconds), ground
-  clay 0â€“100%, bed height 5.2â€“25.2 cm. Matched stationary arm 1,149
+  clay 0Ã¢â‚¬â€œ100%, bed height 5.2Ã¢â‚¬â€œ25.2 cm. Matched stationary arm 1,149
   wet grains displaced >8 cm and 654 with height difference >3.5 cm,
   zero moved landmarks or reset mismatches, zero reported bad particles.
   The identical recorded keyboard actions with footprint feedback
@@ -66,7 +66,7 @@ does not currently have the Vulkan SDK/shader compiler.
   integration are independent gates. Next, author a more interesting
   stepped/bermed terrain course with physical slope consequences and
   traction/recovery, rather than changing only the appearance.
-## 2026-12-30 — Terrace Cut native second course
+## 2026-12-30 â€” Terrace Cut native second course
 
 Scope: added selectable native raised shale/basalt bench, lower clay shortcut
 with optional survey and return berm. Prior Overburden Run and upstream editor
@@ -81,7 +81,7 @@ DevRig SM75 CUDA 12.8.93 VS2022, actual 26,863 solver particles; 1,280x820
 offscreen witness, with genuine finite stock and stable pinned terrain.
 Final native --terrace-witness exit 0:
 - Firm bench four gates, no survey: 391 ticks, 0 majority-wet ticks, maximum
-  vehicle Y 0.6004 m, bed 0.052–0.365 m, measured grade −0.219 to +0.221.
+  vehicle Y 0.6004 m, bed 0.052â€“0.365 m, measured grade âˆ’0.219 to +0.221.
 - Clay route four gates and optional survey: 589 ticks, 288 majority-wet
   ticks, maximum Y 0.5116 m; 852 wet grains moved more than 8 cm versus
   identical-duration stationary scene; no moved pins or bad particles.
@@ -90,7 +90,7 @@ Final native --terrace-witness exit 0:
   and moisture feedback remain enabled. This is native terrain-driven
   kinematic handling, not a force or torque solution.
 - Actual climb, brake and reverse: Y 0.563 m, brake speed zero, X reversed
-  from −0.003 to −1.448 m; wrong line exited boundary. Exact reset mismatch
+  from âˆ’0.003 to âˆ’1.448 m; wrong line exited boundary. Exact reset mismatch
   zero, both course selections restored expected particle count/paused state.
 - Actual start, climb, clay, finish and reverse screenshots inspected;
   exposed dark steps, cohesive clay rut and actual trajectory are visible.
@@ -102,7 +102,7 @@ Next: a genuinely different snow/gravel downhill or erodible ridge clearance
 trial, optionally persistent lap ruts; improve close-up wheel/rover art and
 normal manual play after an evaluator host is available.
 
-### Frost Runout — third course
+### Frost Runout â€” third course
 
 Native finite stock 31,814 grains, pinned descending bed and gravel shoulder,
 actual Snow model. Offscreen DevRig SM75/CUDA 12.8.93, final witness exit 0:
@@ -143,3 +143,31 @@ actual Snow model. Offscreen DevRig SM75/CUDA 12.8.93, final witness exit 0:
 - Next: try the private standalone player and improve actual manual feel;
   continued recovery/terrain mechanics should remain distinct, not more
   redundant course shells. No Vulkan/AMD qualification.
+
+### Direction-sensitive bank load and low-range recovery
+
+- G selects low range in the standalone Windows player. The real native
+  footprint now samples a forward and rear bank (Overburden 3x3 medians;
+  Terrace/Frost use the existing fore/aft shoulder samples). A bounded
+  positive rise weighted by local wet/snow fraction affects high-range
+  speed; low range trades top speed for stronger crawl. Dry high range and
+  the default editor path remain unchanged. This is a terrain-sampled
+  kinematic response, not measured force, wheel torque or a new native solver.
+- Exact final DevRig SM75/CUDA 12.8.93 test: identical local wet starts and
+  constant keyboard forward input. At tick 41 high range speed 0.6125 m/s,
+  low 0.8737 m/s; travel after 160 ticks 2.1067/2.2889 m. With only the new
+  feedback disabled, travel 3.3992 m and speed 1.43 m/s; dry high range
+  5.6368 m and 2.42 m/s, load zero. Peak wet bank load 0.953 (high),
+  0.721 (low), all four arms zero bad particles. Host rules checked
+  directionality, dry tradeoff, and no score regression. Two real offscreen
+  GDI views captured; low-range HUD visually inspected.
+- Existing affected native witnesses also passed exactly once at this
+  final build: Overburden consecutive 522/495 tick laps, retained same
+  positions at staging and 754 further wet grain shifts >8 cm; Terrace
+  393/598 ticks dry/wet, brake zero, reverse and reset pass; Frost 184/213
+  ticks gravel/snow, 607 snow shifts, brake zero, reverse/reset pass.
+  Pins, bad particles and reset position mismatches zero. Dynamic native
+  runs fluctuate slightly; these numbers refer to this exact final receipt.
+- Next: owner manual evaluator/handling feedback before adding more
+  controller complexity or courses. No foreground input, Vulkan or AMD
+  qualification claimed; no actual dynamic torque coupling.

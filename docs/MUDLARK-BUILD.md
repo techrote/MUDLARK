@@ -113,3 +113,20 @@ The prior lap time remains visible. R performs a full fresh reset instead;
 1/2/3 also load independent fresh courses. L is ignored before completion.
 Run `--relap-witness` in a writable directory to test two actual successive
 Overburden runs with the normal action state and capture four offscreen frames.
+
+### Directional rut resistance / low range
+
+The standalone player measures local raised stock in the direction of drive
+from the actual solver snapshot. In wet clay or loose snow, a broad raised
+lip reduces high-range target speed. Press **G** to toggle lower geared crawl:
+a cap of 0.95 m/s, stronger acceleration, much less bank-speed penalty.
+This means high range is still preferable on firm ground. The HUD shows
+active range and Bank percentage (dimensionless computed resistance, not
+force or torque). Reverse uses the opposite rim; a fresh reset/staged lap
+returns to high range. No native material or collider tuning changed.
+
+Run the exact executable with \`--range-witness\` in an isolated writable
+directory. The test starts at the wet cut edge of actual Overburden terrain
+on the native solver; identical constant forward inputs compare high, low,
+resistance-disabled and dry controls. It writes two real GDI captures and a
+receipt. This is a local physics/controller test, not human gameplay.
