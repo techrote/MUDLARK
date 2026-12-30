@@ -70,3 +70,22 @@ text file. Exit zero requires a genuine ordered finish and survey,
 changed native ground vs a stationary run, different handling with
 measured terrain disabled under identical commands, failure on a wrong
 line, and exact native reset. These are not human-input or Vulkan tests.
+### Terrace Cut (standalone second trial)
+
+Press **2** in the Windows player to load Terrace Cut, or **1** to return to
+the original Overburden Run. Either selection restores the chosen native
+scene and pauses; Enter starts it. The raised dry bench offers a firmer
+route over real stepped basalt, while a lower cohesive clay shortcut is slower
+but permits the optional bog survey. Return over the north berm. The grade
+display is measured from the moving solver snapshot (fore/aft shoulder
+samples, not the current carved rut), and heading-relative slope changes
+speed. Space brakes, S reverses, C zooms in, Tab surveys from overhead, and R
+retries the selected trial. There is no rank service or fixed trajectory.
+
+From the already-built CUDA standalone, in a writable disposable directory,
+run the GUI-subsystem executable with --terrace-witness and wait for exit.
+Seven actual offscreen BMPs and mudlark-terrace-witness.txt document both
+lines, the moved terrain, matched stationary and grade-disabled comparisons,
+braking/reverse, edge failure, exact reset, and switching both trials. This
+uses the same renderer and keyboard action state without foreground input.
+Native proxy remains kinematic, not a wheel/contact-force simulation.

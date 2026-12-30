@@ -15,3 +15,10 @@ The first playable target is **Overburden Run**: one short quarry bowl, a safe h
 - [Original Granularity README](GRANULARITY.md) and [artist guide](docs/START.md): existing editor and tools.
 
 MUDLARK is based on [Granularity](https://github.com/msa206/Granularity), inherited from [Granularity-Hyper](https://github.com/techrote/Granularity-Hyper) at `cbdf62260417525539e553c23d2a40378c68aca9`. Original attribution, source history and [GPL-3.0-only terms](LICENSE) with the stated [linking permission](LICENSING.md) are preserved. See [third-party notices](THIRD_PARTY.txt). Upstream download links are for the simulator, not MUDLARK.
+
+
+**Playable second trial:** in the standalone CUDA/GDI window press **2** for
+Terrace Cut (raised native shale shelf, lower cohesive clay survey and return
+berm). Press **1** to return to Overburden Run. The slope and moisture readings
+come from simulated particles; both lines, reverse recovery and exact retry
+have native offscreen evidence in the [journal](docs/MUDLARK-JOURNAL.md).

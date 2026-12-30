@@ -49,7 +49,7 @@ does not currently have the Vulkan SDK/shader compiler.
 - DevRig GTX 1650 Super, CUDA 12.8.93/SM75/MSVC 19.44 Release.
   Final executable witness: 26,683 real grains; four gates and optional
   survey completed in 487 control ticks (8.12 simulated seconds), ground
-  clay 0–100%, bed height 5.2–25.2 cm. Matched stationary arm 1,149
+  clay 0â€“100%, bed height 5.2â€“25.2 cm. Matched stationary arm 1,149
   wet grains displaced >8 cm and 654 with height difference >3.5 cm,
   zero moved landmarks or reset mismatches, zero reported bad particles.
   The identical recorded keyboard actions with footprint feedback
@@ -66,3 +66,38 @@ does not currently have the Vulkan SDK/shader compiler.
   integration are independent gates. Next, author a more interesting
   stepped/bermed terrain course with physical slope consequences and
   traction/recovery, rather than changing only the appearance.
+## 2026-12-30 — Terrace Cut native second course
+
+Scope: added selectable native raised shale/basalt bench, lower clay shortcut
+with optional survey and return berm. Prior Overburden Run and upstream editor
+entry untouched. Native pinned granular elevations with deformable cover
+rather than a hidden slope collision mesh; new shoulder grade sampling feeds
+the existing kinematic controller alongside height and wetness. First bench
+run finished but initially clay aiming stalled; the current rut biased rear
+grade samples. Both-side shoulder measurements and bounded uphill/soil
+traction corrected this without altering gates or scoring.
+
+DevRig SM75 CUDA 12.8.93 VS2022, actual 26,863 solver particles; 1,280x820
+offscreen witness, with genuine finite stock and stable pinned terrain.
+Final native --terrace-witness exit 0:
+- Firm bench four gates, no survey: 391 ticks, 0 majority-wet ticks, maximum
+  vehicle Y 0.6004 m, bed 0.052–0.365 m, measured grade −0.219 to +0.221.
+- Clay route four gates and optional survey: 589 ticks, 288 majority-wet
+  ticks, maximum Y 0.5116 m; 852 wet grains moved more than 8 cm versus
+  identical-duration stationary scene; no moved pins or bad particles.
+- Exact same binary bench commands with only grade influence disabled
+  changed speed up to 0.650 m/s and planar position by 0.359 m. Height
+  and moisture feedback remain enabled. This is native terrain-driven
+  kinematic handling, not a force or torque solution.
+- Actual climb, brake and reverse: Y 0.563 m, brake speed zero, X reversed
+  from −0.003 to −1.448 m; wrong line exited boundary. Exact reset mismatch
+  zero, both course selections restored expected particle count/paused state.
+- Actual start, climb, clay, finish and reverse screenshots inspected;
+  exposed dark steps, cohesive clay rut and actual trajectory are visible.
+  No foreground desktop/OS human-input, Vulkan or AMD qualification.
+- Portable host rules: original 429/552 road/cut ticks unchanged; positive
+  vs negative grade speed 1.863/2.977 m/s. No generic physics engine changes.
+
+Next: a genuinely different snow/gravel downhill or erodible ridge clearance
+trial, optionally persistent lap ruts; improve close-up wheel/rover art and
+normal manual play after an evaluator host is available.

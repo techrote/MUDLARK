@@ -35,5 +35,13 @@ int main() try {
     for(int i=0;i<12;++i){dryT.advance({1,0,false},p,&dry);clayT.advance({1,0,false},p,&clay);}
     require(dryT.velocity>clayT.velocity && clayT.pos.y>dryT.pos.y,"measured handling response");
     printf("ground feedback: dry %.3f m, wet %.3f m; dry/wet speed %.3f/%.3f\n",dry.targetY,clay.targetY,dryT.velocity,clayT.velocity);
+    const Scene stepped=terrace();
+    require(stepped.pos.size()>20000&&std::abs(terraceBed(0,-1.25f)-terraceBed(-4.05f,-1.25f))>.15f,"native raised terrace geometry");
+    Trial uphill,downhill;uphill.course=downhill.course=Course::Terrace;
+    GroundFeedback up=dry,dn=dry;up.grade=.2f;dn.grade=-.2f;
+    for(int i=0;i<60;++i){uphill.advance({1,0,false},p,&up);downhill.advance({1,0,false},p,&dn);}
+    require(downhill.velocity>uphill.velocity+.5f,"slope traction directional effect");
+    require(terraceGates[0].x!=gates[0].x,"course gate identities");
+    printf("terrace grains %zu, slope positive/negative speeds %.3f/%.3f\n",stepped.pos.size(),uphill.velocity,downhill.velocity);
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

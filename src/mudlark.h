@@ -20,6 +20,27 @@ constexpr std::array<Gate,4> gates{{
 }};
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
+enum class Course { Overburden, Terrace };
+constexpr std::array<Gate,4> terraceGates{{
+    {-2.78f,-1.15f,.59f,"RAMP"},
+    { 2.46f,-.69f,.70f,"SPUR"},
+    { 3.36f, 1.10f,.67f,"BERM"},
+    { -.52f, 1.14f,.72f,"FINISH"}
+}};
+constexpr Gate terraceMarker{-.14f,.10f,.38f,"BOG SURVEY"};
+inline const auto& courseGates(Course c) { return c==Course::Terrace?terraceGates:gates; }
+inline Gate courseMarker(Course c) { return c==Course::Terrace?terraceMarker:marker; }
+// Authored terraces are physically built from pinned native grains, not a hidden collision map.
+inline float terraceBed(float x,float z) {
+    auto pulse=[](float v,float c,float r){return std::max(0.f,1.f-std::abs(v-c)/r);};
+    float raised=.25f*pulse(x,-.15f,2.72f)*std::clamp((-z-.42f)/.65f,0.f,1.f);
+    float berm=.18f*pulse(x,1.70f,2.7f)*std::clamp((z-.45f)/.68f,0.f,1.f);
+    return .043f*std::floor((raised+berm)/.043f+.5f);
+}
+inline bool terraceMud(float x,float z) {
+    const float a=(x+.12f)/2.35f,b=(z+.03f)/.80f;
+    return a*a+b*b<1.f;
+}
 
 inline bool spoil(float x, float z) {
     const float a = (x+.16f)/2.42f, b = (z-.20f)/1.12f;
@@ -33,9 +54,10 @@ struct Controls {
     float drive=0, steer=0; // [-1,1]
     bool brake=false;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; };
 struct Trial {
     Vec3 pos=start;
+    Course course=Course::Overburden;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
     bool surveyed=false;
@@ -51,11 +73,16 @@ struct Trial {
         controls.drive=std::clamp(controls.drive,-1.f,1.f);
         controls.steer=std::clamp(controls.steer,-1.f,1.f);
         ++ticks;
-        const bool wet=spoil(pos.x,pos.z);
+        const bool wet=course==Course::Terrace?terraceMud(pos.x,pos.z):spoil(pos.x,pos.z);
         const float drag=feedback ? std::clamp(feedback->wetFraction,0.f,1.f) : float(wet);
         spoilTicks+=wet;
-        const float desired=controls.brake ? 0.f :
+        float desired=controls.brake ? 0.f :
             controls.drive * (controls.drive<0 ? 1.05f : (feedback ? 2.42f-.99f*drag : wet ? 1.43f : 2.42f));
+        if(course==Course::Terrace&&feedback&&!controls.brake){
+            const float uphill=std::clamp(feedback->grade*(controls.drive<0?-1.f:1.f),-.30f,.45f);
+            // Bounded live ground effect: uphill is expensive; deep wet stock amplifies the loss.
+            desired*=std::clamp(1.f-1.15f*uphill-.25f*drag,.40f,1.25f);
+        }
         const float delta=(controls.brake ? 6.2f : (feedback ? 3.5f-1.1f*drag : wet ? 2.4f : 3.5f))*stepTime;
         velocity+=std::clamp(desired-velocity,-delta,delta);
         const float yawRate=(feedback ? 2.28f-.73f*drag : wet ? 1.55f : 2.28f) * (.36f+.64f*std::min(1.f,std::abs(velocity)));
@@ -70,8 +97,8 @@ struct Trial {
         }
         if(ticks>=60*75) { end=End::Timeout; return; }
         if(std::abs(velocity)<.04f) return;
-        if(within(pos,marker)) surveyed=true;
-        if(within(pos,gates[next])) {
+        if(within(pos,courseMarker(course))) surveyed=true;
+        if(within(pos,courseGates(course)[next])) {
             splits[next]=ticks;
             ++next;
             if(next==int(gates.size())) end=End::Complete;
@@ -122,6 +149,49 @@ inline Scene overburden() {
     return s;
 }
 
+inline Scene terrace() {
+    Scene s;
+    s.boxMin={minX,0,minZ}; s.boxMax={maxX,2.1f,maxZ};
+    s.substeps=20; s.matCount=6;
+    constexpr const char* names[]={"Crushed shale","Wet clay","Basalt terrace","Survey stakes","Finish posts","Survey lamp"};
+    constexpr float palette[][3]={{.73f,.58f,.39f},{.32f,.16f,.10f},{.25f,.30f,.31f},{.98f,.69f,.17f},{.33f,.86f,.76f},{.43f,.69f,.94f}};
+    for(int i=0;i<s.matCount;++i){s.matName[i]=names[i];for(int j=0;j<3;++j)s.mat[i].color[j]=palette[i][j];}
+    s.mat[0].friction=.72f;s.mat[0].rolling=.45f;
+    auto& mud=s.mat[1]; mud.model=Model::Mud;mud.friction=.72f;mud.rolling=.27f;
+    mud.density=1.18f;mud.yield=94.f;mud.stick=.18f;mud.stickBreak=.09f;
+    uint32_t rng=0x399b52c3;
+    auto add=[&](float x,float y,float z,float r,int mat,bool pinned){
+        rng=rng*1664525u+1013904223u;
+        s.pos.push_back({x,y,z,r});s.vel.push_back({0,0,0,0});
+        s.phase.push_back(makePhase(mat,pinned?kFlagPinned:0,rng>>16));
+    };
+    for(int iz=0;iz<82;++iz)for(int ix=0;ix<173;++ix){
+        const float x=minX+.10f+ix*.0518f,z=minZ+.09f+iz*.0518f;
+        const float h=terraceBed(x,z);
+        const bool wet=terraceMud(x,z);
+        // Fixed bed and actual exposed basalt risers on the contour; loose cover is simulated.
+        if(h>.001f){
+            add(x,grain+h,z,grain,2,true);
+            const float lower=std::min(terraceBed(x-.052f,z),terraceBed(x,z-.052f));
+            if(h-lower>.035f)add(x,grain+h-.043f,z,grain,2,true);
+        }
+        const float y=grain+h+(h>.001f?.052f:0.f);
+        const int layers=wet?4:1;
+        for(int l=0;l<layers;++l)add(x+(l%2)*.010f,y+l*.046f,z,grain,wet?1:0,false);
+    }
+    for(size_t i=0;i<terraceGates.size();++i){
+        auto g=terraceGates[i];int mat=i+1==terraceGates.size()?4:3;
+        for(float side:{-1.f,1.f})for(int h=0;h<12;++h){
+            const float z=g.z+side*(g.radius+.08f);
+            add(g.x,grain+terraceBed(g.x,z)+h*.049f,z,grain,mat,true);
+        }
+    }
+    for(int i=0;i<30;++i){
+        float a=i*(6.2831853f/30);
+        add(terraceMarker.x+.50f*std::cos(a),.065f,terraceMarker.z+.50f*std::sin(a),grain,5,true);
+    }
+    return s;
+}
 inline SimParams settings(const Scene& s) {
     SimParams p; p.dt=stepTime/s.substeps;
     p.boxMin=s.boxMin; p.boxMax=s.boxMax; p.ball=true; p.ballRadius=radius;
