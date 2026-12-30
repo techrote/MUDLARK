@@ -4,9 +4,9 @@
 
 Drive a compact quarry rover across wet clay, loose spoil and packed snow. Pick a line before the wheels dig in, carry enough momentum to get out, and decide whether the tempting shortcut will still exist after you hit it. A second lap can mean following the trench you made or taking the long way around a collapsed shelf.
 
-The first playable target is **Overburden Run**: one short quarry bowl, a safe haul road and a faster cut through a wet spoil bank, with a real displaced rut you can see on the way back. Clear three checkpoints or recover the optional survey marker, then cross the finish. Reset returns the ground as well as the clock.
+The first playable target is **Overburden Run**: one short quarry bowl, a safe haul road and a shorter cut through a wet spoil bank, with a real displaced rut you can see on the way back. Clear three ordered checkpoints, optionally recover the survey marker, and then cross the finish. Reset returns the ground as well as the clock.
 
-**Current status:** engine foundation and project plan only. This checkout opens upstream Granularity, not a playable MUDLARK game yet. Granularity already provides GPU sand/snow/mud, animated colliders, bonded fracture and a Vulkan viewer. Drivable handling, traction feedback, race rules and replay are MUDLARK milestones, not inherited features.
+**Current status:** Overburden Run is an opt-in native game slice. Launch the built Granularity executable with `--mudlark 1`. W/S or Up/Down drive, A/D or Left/Right steer, Space brakes, C changes to the quarry overview, and R retries. No argument still opens the stock editor. Granularity's native solver moves the actual bed; the first rover is a player-driven kinematic sphere with authored wet-ground handling, not a two-way drivetrain.
 
 - [Game design](docs/MUDLARK-DESIGN.md): vehicle feel, terrain vocabulary and course progression.
 - [Implementation roadmap](docs/MUDLARK-ROADMAP.md): native integration, acceptance evidence and handoff.

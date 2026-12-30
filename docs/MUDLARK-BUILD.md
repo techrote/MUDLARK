@@ -20,3 +20,27 @@ ctest --test-dir build-sm75 -N
 The expected stock entry is `build-sm75\bin\sand-sim.exe`. Verify detected architecture, runtime device and launch before interpreting benchmark timings. Keep low-memory settings and scene particle count recorded. Useful initial witnesses include inherited `sand-check-mud`, `sand-check-rolling` and `sand-check-fracture` where relevant; use the applicable CTest names from `-N`. The stock editor's ball interaction is a baseline sanity check, not a MUDLARK drive test.
 
 For an unattended wake, never take over a live owner window. Use a separate output directory/profile and coordinate genuinely shared GPU capture on DevRig with other jobs without serializing source work. Retain commit, GPU/driver, physics count, rendered count, resolution and before/after evidence when a milestone merits it. Check [source distribution terms](../LICENSING.md) before shipping a binary.
+
+### Overburden Run
+
+Run the same CUDA/Vulkan executable as the stock editor, with `--mudlark 1`.
+For the GPU-independent driving/gates check on a C++20 host:
+
+```sh
+c++ -std=c++20 -O2 -Isrc tests/mudlark-native/rules.cpp -o rules
+./rules
+```
+
+The protected GPU witness builds independently of Vulkan. From an x64 Visual
+Studio developer shell with CUDA and Ninja on PATH (adjust the architecture
+for the GPU and optionally specify CUDAToolkit_ROOT):
+
+```bat
+cmake -S tests/mudlark-native -B mudlark-proof -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75
+cmake --build mudlark-proof
+mudlark-proof\mudlark-native.exe
+```
+
+It runs matched no-input and driven simulations, compares native particle IDs
+and persistent displacement after the finish, and checks that retry restores
+every particle and that pinned landmarks did not move. It does not exercise Vulkan rendering.

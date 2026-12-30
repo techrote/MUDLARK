@@ -15,6 +15,7 @@
 #include "timeline.h"
 #include "ui.h"
 #include "viewer.h"
+#include "mudlark.h"
 
 #define GLFW_INCLUDE_NONE
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -156,6 +157,84 @@ struct App : ProjectSettings {
     uint32_t initialMask = 0;
     Scene scene;
     Sim sim;
+    mudlark::Trial trial;
+    double trialTime = 0;
+
+    void startMudlark() {
+        scene=mudlark::overburden();
+        allocate(uint32_t(scene.pos.size()), false);
+        sim.load(scene,false,{uint32_t(scene.pos.size()),false,mudlark::grain,false});
+        substeps=scene.substeps;
+        rMax=mudlark::grain;
+        usedMask=(1u<<scene.matCount)-1;
+        keepFrames=false; surfaces=false; split=1;
+        params=mudlark::settings(scene);
+        ballRadius=mudlark::radius;
+        cam={mudlark::start,.55f,.64f,4.9f};
+        cam.target.y=.2f;
+    }
+
+    void mudlarkFrame(double elapsed) {
+        renderer->waitDrawn();
+        auto held=[&](int key){return glfwGetKey(window,key)==GLFW_PRESS;};
+        if(ImGui::IsKeyPressed(ImGuiKey_R,false)) {
+            sim.reset(); trial={}; trialTime=0;
+            params.ballFrom=params.ballTo=trial.pos;
+            picture=staged={}; stepped=false;
+        }
+        const auto down=[&](int a,int b){return held(a)||held(b);};
+        const mudlark::Controls input{
+            float(down(GLFW_KEY_W,GLFW_KEY_UP))-float(down(GLFW_KEY_S,GLFW_KEY_DOWN)),
+            float(down(GLFW_KEY_D,GLFW_KEY_RIGHT))-float(down(GLFW_KEY_A,GLFW_KEY_LEFT)),
+            held(GLFW_KEY_SPACE)};
+        // Fixed-rate input and solver on the same ticks. Bound catch-up after a stall.
+        trialTime=std::min(trialTime+elapsed,4.*mudlark::stepTime);
+        while(trialTime>=mudlark::stepTime && trial.end==mudlark::End::Running) {
+            trial.advance(input,params);
+            sim.step(params,substeps);
+            trialTime-=mudlark::stepTime;
+        }
+        if(ImGui::IsKeyPressed(ImGuiKey_C,false)) cam.dist=cam.dist<6 ? 8.8f : 4.9f;
+        float lerp=1.f-std::exp(-6.f*float(std::min(elapsed,.15)));
+        Vec3 look=trial.pos;
+        look.x+=.60f*std::cos(trial.heading); look.z+=.60f*std::sin(trial.heading);
+        if(cam.dist>6) look={0,.2f,0};
+        cam.target.x+=(look.x-cam.target.x)*lerp;
+        cam.target.z+=(look.z-cam.target.z)*lerp;
+        stage(); show();
+        ImGui::SetNextWindowPos({16,16},ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(.90f);
+        ImGui::Begin("MUDLARK // OVERBURDEN RUN",nullptr,ImGuiWindowFlags_AlwaysAutoResize|
+            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoCollapse);
+        ImGui::Text("SIM %05.1fs    GATES %d / %d    %3.1f m/s",trial.ticks/60.f,
+            trial.next,int(mudlark::gates.size()),std::abs(trial.velocity));
+        if(trial.end==mudlark::End::Complete) ImGui::TextUnformatted("FINISHED  /  R to run again");
+        else if(trial.end==mudlark::End::Boundary) ImGui::TextUnformatted("LEFT THE QUARRY  /  R to retry");
+        else if(trial.end==mudlark::End::Timeout) ImGui::TextUnformatted("TIME EXPIRED  /  R to retry");
+        else ImGui::Text("NEXT: %s   /   %s",mudlark::gates[trial.next].name,
+            mudlark::spoil(trial.pos.x,trial.pos.z) ? "WET SPOIL" : "FIRM TRACK");
+        ImGui::TextUnformatted(trial.surveyed?"SURVEY RECORDED":"Optional: cross the blue survey collar");
+        const ImVec2 origin=ImGui::GetCursorScreenPos();
+        ImDrawList* d=ImGui::GetWindowDrawList();
+        auto map=[&](float x,float z){return ImVec2(origin.x+230*(x-mudlark::minX)/(mudlark::maxX-mudlark::minX),
+            origin.y+101*(z-mudlark::minZ)/(mudlark::maxZ-mudlark::minZ));};
+        d->AddRectFilled(origin,{origin.x+230,origin.y+101},IM_COL32(38,32,29,255),4);
+        auto trackA=map(mudlark::minX,-1.65f), trackB=map(mudlark::maxX,-.67f);
+        d->AddRectFilled(trackA,trackB,IM_COL32(104,78,53,255));
+        for(int i=0;i<int(mudlark::gates.size());++i) {
+            auto gate=mudlark::gates[i];
+            auto col=i<trial.next?IM_COL32(78,211,167,255):i==trial.next?IM_COL32(255,191,80,255):IM_COL32(112,103,91,255);
+            d->AddCircle(map(gate.x,gate.z),i==trial.next?9.f:6.f,col,0,2);
+        }
+        d->AddCircle(map(mudlark::marker.x,mudlark::marker.z),5,IM_COL32(67,155,238,255));
+        auto p=map(trial.pos.x,trial.pos.z);
+        d->AddCircleFilled(p,4,IM_COL32(248,237,215,255));
+        d->AddLine(p,{p.x+10*std::cos(trial.heading),p.y+10*std::sin(trial.heading)},IM_COL32(248,237,215,255),2);
+        ImGui::Dummy({230,101});
+        ImGui::TextUnformatted("W/S drive   A/D steer   Space brake");
+        ImGui::TextUnformatted("C overview   R retry   Esc quit");
+        ImGui::End();
+    }
     Timeline timeline{sim};
     std::string noFrames;                  // why it keeps none
     bool keepFrames = true;                // off only to measure what it costs
@@ -2663,7 +2742,7 @@ int wmain(int argc, wchar_t** argv) try {
     int width = 1920, height = 1080, preset = 0, grains = 250000, colorMode = 0, demo = 0, stress = 0, split = 1;
     float yaw = 0.6f, pitch = 0.42f, zoom = 1.0f, scale = 1.0f, uiScale = 1.0f;
     bool panel = true, surfaces = false, keepFrames = true;
-    bool lowMemory = false, grainsSet = false, scaleSet = false;
+    bool lowMemory = false, grainsSet = false, scaleSet = false, game = false;
     double frame = -1;
     for (int i = 1; i + 1 < argc; i += 2) {
         std::string k = utf8(argv[i]), value = utf8(argv[i+1]);
@@ -2693,6 +2772,7 @@ int wmain(int argc, wchar_t** argv) try {
         else if (k == "--type") typed = v;
         else if (k == "--panel") panel = atoi(v) != 0;
         else if (k == "--stress") stress = atoi(v);
+        else if (k == "--mudlark") game = atoi(v) != 0;
         else if (k == "--demo") demo = atoi(v);
         else if (k == "--color") colorMode = atoi(v);
         else if (k == "--timeline") keepFrames = atoi(v) != 0;
@@ -2702,6 +2782,10 @@ int wmain(int argc, wchar_t** argv) try {
         else { fprintf(stderr, "Unknown option %s\n", k.c_str()); return 1; }
     }
 
+    if(game && (!shot.empty() || stress || !openFile.empty() || !imports.empty())) {
+        fprintf(stderr,"--mudlark 1 requires the standalone game window.\n"); return 1;
+    }
+    if(game) title="MUDLARK // Overburden Run";
     setFatalQuiet(!shot.empty() || stress);
     logUnhandledExceptions();
     Hardware hw;
@@ -2738,7 +2822,7 @@ int wmain(int argc, wchar_t** argv) try {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
-    const std::string layoutFile = window && !stress ? layoutPath() : "";   // tests always start from the usual layout
+    const std::string layoutFile = window && !stress && !game ? layoutPath() : "";   // tests always start from the usual layout
     io.IniFilename = layoutFile.empty() ? nullptr : layoutFile.c_str();
     if (window) ImGui_ImplGlfw_InitForVulkan(window, true);
 
@@ -2768,7 +2852,11 @@ int wmain(int argc, wchar_t** argv) try {
         // Read the preference before allocating the first scene. A command-line request is temporary.
         if (io.IniFilename) ImGui::LoadIniSettingsFromDisk(io.IniFilename);
         app->memory.low = lowMemory || app->lowMemorySetting.value_or(memory.low);
-        if (!openFile.empty()) {
+        if (game) {
+            app->memory.low=true;
+            ren.prepareShadows(app->memory.shadowSize());
+            app->startMudlark();
+        } else if (!openFile.empty()) {
             ren.prepareShadows(app->memory.shadowSize());
             app->openProject(openFile);
         } else if (imports.empty()) {
@@ -2802,7 +2890,7 @@ int wmain(int argc, wchar_t** argv) try {
             if (!app->buildParticles()) fatal("%s",app->warning.c_str());
             app->paused=false;
         }
-        if (openFile.empty()) {
+        if (openFile.empty() && !game) {
             app->cam.yaw = yaw;
             app->cam.pitch = pitch;
             app->cam.dist *= zoom;
@@ -2810,11 +2898,11 @@ int wmain(int argc, wchar_t** argv) try {
 
         if (window) {
             glfwSetWindowUserPointer(window, app.get());
-            glfwSetDropCallback(window, [](GLFWwindow* w, int count, const char** paths) {
+            if (!game) glfwSetDropCallback(window, [](GLFWwindow* w, int count, const char** paths) {
                 auto* state=static_cast<App*>(glfwGetWindowUserPointer(w));
                 for (int i=0; i<count; ++i) state->dropped.push_back(std::filesystem::u8path(paths[i]));
             });
-            app->settle(0);
+            if (!game) app->settle(0);
             if (stress < 4) glfwShowWindow(window);
             auto last = std::chrono::steady_clock::now();
             float fps = 60, usual = 1.0f / 60;   // the time between frames, which can be uneven
@@ -2856,6 +2944,13 @@ int wmain(int argc, wchar_t** argv) try {
                 ImGui_ImplVulkan_NewFrame();
                 ImGui_ImplGlfw_NewFrame();
                 ImGui::NewFrame();
+                if(game) {
+                    if(glfwGetKey(window,GLFW_KEY_ESCAPE)==GLFW_PRESS) glfwSetWindowShouldClose(window,1);
+                    app->mudlarkFrame(dt);
+                    ImGui::Render();
+                    app->draw(ren);
+                    continue;
+                }
                 app->dock(fps);
                 app->keys();
                 app->mouse();

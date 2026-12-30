@@ -1,0 +1,10 @@
+name: MUDLARK rules
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++20 -O2 -Wall -Wextra -Isrc tests/mudlark-native/rules.cpp -o rules && ./rules
