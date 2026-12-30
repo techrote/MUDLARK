@@ -1,0 +1,22 @@
+# Build and test
+
+The inherited project is Windows x64 C++20 with a CUDA or Windows HIP backend and Vulkan viewer. The base source build has not been performed for this documentation-only seed. Prefer the inherited [source instructions](SOURCE.txt) and the [Windows guide](WINDOWS.txt) over guessing dependencies.
+
+```powershell
+git clone --recurse-submodules https://github.com/techrote/MUDLARK.git
+cd MUDLARK
+```
+
+The four pinned submodules use absolute public HTTPS URLs. For an existing clone use `git submodule update --init --recursive`. Install Visual Studio 2022 C++ Desktop and Windows SDK, CMake 3.29+, Ninja, Vulkan SDK with `glslc`, an appropriate GPU driver and CUDA Toolkit 13.2 for NVIDIA (per upstream). For AMD, the upstream alternative is HIP SDK/ROCm for Windows 7+ and `scripts\build-amd.bat` with `HIP_PATH`. No AMD proof has been run.
+
+**Do not use the default local SM 89 build as the DevRig benchmark.** DevRig's GTX 1650 Super is Turing (SM 75). From a VS2022 x64 developer command shell with CUDA and Vulkan configured, select a separate architecture-specific build directory:
+
+```powershell
+cmake -S . -B build-sm75 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75
+cmake --build build-sm75
+ctest --test-dir build-sm75 -N
+```
+
+The expected stock entry is `build-sm75\bin\sand-sim.exe`. Verify detected architecture, runtime device and launch before interpreting benchmark timings. Keep low-memory settings and scene particle count recorded. Useful initial witnesses include inherited `sand-check-mud`, `sand-check-rolling` and `sand-check-fracture` where relevant; use the applicable CTest names from `-N`. The stock editor's ball interaction is a baseline sanity check, not a MUDLARK drive test.
+
+For an unattended wake, never take over a live owner window. Use a separate output directory/profile and coordinate genuinely shared GPU capture on DevRig with other jobs without serializing source work. Retain commit, GPU/driver, physics count, rendered count, resolution and before/after evidence when a milestone merits it. Check [source distribution terms](../LICENSING.md) before shipping a binary.
