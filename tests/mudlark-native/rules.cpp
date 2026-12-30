@@ -98,5 +98,28 @@ int main() try {
     Trial highSide=split,lowSide=split,controlSide=split;auto neutral=lane;neutral.trackSample=false;
     for(int i=0;i<60;++i){highSide.advance({1,0,false,false},p,&lane);lowSide.advance({1,0,false,true},p,&lane);controlSide.advance({1,0,false,false},p,&neutral);}
     require(highSide.heading<-.2f&&std::abs(lowSide.heading)<std::abs(highSide.heading)&&std::abs(controlSide.heading)<.001f,"side load and low-range recovery policy");
+    // Track-pad support is distinct from the corridor occupancy proxy.
+    // A held crawler above any terrain cannot claim contact from an empty sample.
+    Trial suspended=split;suspended.pos.y=.8f;
+    auto noContact=measureTracks({},suspended);
+    require(noContact.contactSample&&noContact.leftContact==0&&noContact.rightContact==0,"unsupported pad contact rejected");
+    auto buriedLanes=measureTracks(lanes,suspended);
+    require(buriedLanes.leftSupport>.95f&&buriedLanes.rightSupport>.95f&&buriedLanes.leftContact==0&&buriedLanes.rightContact==0,"occupied bed below airborne tracks is not contact");
+    std::vector<ParticleSample> overhead;
+    auto p0=trackPose(suspended,0).center;
+    overhead.push_back({0,{p0.x,p0.y+.045f,p0.z},{0,0,0},.026f,0,0});
+    require(measureTracks(overhead,suspended).leftContact==0,"overhead grain cannot support underside");
+    auto grounded=measureTracks(lanes,split);
+    require(grounded.contactSample&&grounded.leftContact>0&&grounded.rightContact>0,"actual near pad underside support");
+    Trial scrub=split,hold=split,off=split;
+    for(int i=0;i<30;++i){
+        scrub.advance({1,0,false,false,true},p,&grounded);
+        off.advance({1,0,false,false,true,false},p,&grounded);
+        hold.advance({1,0,false,false,true},p,&noContact);
+    }
+    require(scrub.scrubActive&&scrub.velocity<=.421f&&std::abs(scrub.leftTravel-off.leftTravel)>.35f,"bounded slow scrub and independent tread motion");
+    require(std::abs(hold.velocity)<.001f,"no support no artificial scrub drive");
+    scrub.advance({1,0,true,false,true},p,&grounded);
+    require(!scrub.scrubActive,"brake overrides scrub");
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

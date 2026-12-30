@@ -118,10 +118,38 @@ inline GroundFeedback measureTracks(const std::vector<ParticleSample>& grains,co
     auto g=measureWheels(grains,t);
     const auto v=profile(t.vehicle);const float c=std::cos(t.heading),sn=std::sin(t.heading);
     unsigned count[2]{},wet[2]{},bins[2][5]{};
+    std::array<Pose,trackPadCount> pads{};
+    std::array<bool,trackPadCount> touching{};
+    std::array<float,trackPadCount> slopes{};
+    for(int i=0;i<trackPadCount;++i){
+        pads[i]=trackPose(t,i);
+        float a=i%4*1.5707963f-(i<4?t.leftTravel:t.rightTravel)-1.5707963f;
+        slopes[i]=std::atan2(.125f*std::cos(a),-.30f*std::sin(a));
+        // Actual five-by-three pad shape and native floor at y=0.
+        touching[i]=pads[i].center.y-.10f*std::abs(std::sin(slopes[i]))-tireGrain<=.012f;
+    }
 
     for(const auto& p:grains){
-        if(p.material>2||p.position.y>t.pos.y-v.wheelDrop+.10f)continue;
+        if(p.material>2)continue;
         float dx=p.position.x-t.pos.x,dz=p.position.z-t.pos.z;
+        if(std::abs(dx)>.75f||std::abs(dz)>.75f)continue;
+        // Distance to the actual discrete native pad grains. Only underside
+        // neighbors (not flying grains above the tread) qualify as support.
+        for(int i=0;i<trackPadCount;++i){
+            if(touching[i])continue;
+            const auto q=pads[i].center;
+            float ax=(p.position.x-q.x)*c+(p.position.z-q.z)*sn;
+            float az=(p.position.z-q.z)*c-(p.position.x-q.x)*sn;
+            float ay=p.position.y-q.y;
+            if(std::abs(ax)>.21f||std::abs(az)>.17f||ay<-.21f||ay>.028f)continue;
+            float sp=std::sin(slopes[i]),cp=std::cos(slopes[i]);
+            int ix=std::clamp(int(std::round((ax*cp+ay*sp)/.050f)),-2,2);
+            int iz=std::clamp(int(std::round(az/.065f)),-1,1);
+            const float lx=ax-ix*.050f*cp,ly=ay-ix*.050f*sp,lz=az-iz*.065f;
+            const float radius=tireGrain+p.radius+.014f;
+            if(lx*lx+ly*ly+lz*lz<=radius*radius&&ly<=.028f)touching[i]=true;
+        }
+        if(p.position.y>t.pos.y-v.wheelDrop+.10f)continue;
         float x=dx*c+dz*sn,z=dz*c-dx*sn;
         if(std::abs(x)>.44f||std::abs(std::abs(z)-v.halfTrack)>.145f)continue;
         int i=z>0?1:0,k=std::clamp(int((x+.44f)/.88f*5),0,4);
@@ -133,6 +161,8 @@ inline GroundFeedback measureTracks(const std::vector<ParticleSample>& grains,co
     g.leftWet=count[0]?float(wet[0])/count[0]:0;
     g.rightWet=count[1]?float(wet[1])/count[1]:0;
     g.leftSupport=occupied[0];g.rightSupport=occupied[1];g.trackSample=true;
+    g.contactSample=true;
+    for(int i=0;i<4;++i){g.leftContact+=touching[i]?.25f:0.f;g.rightContact+=touching[i+4]?.25f:0.f;}
     g.support=(occupied[0]+occupied[1])*.5f;
     g.wetFraction=count[0]+count[1]?float(wet[0]+wet[1])/(count[0]+count[1]):0;g.samples=count[0]+count[1];
     return g;

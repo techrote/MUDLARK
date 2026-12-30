@@ -82,9 +82,9 @@ inline bool within(Vec3 p, Gate g) {
 
 struct Controls {
     float drive=0, steer=0; // [-1,1]
-    bool brake=false, lowRange=false;
+    bool brake=false, lowRange=false, scrub=false, scrubSpin=true;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; float leftContact=0,rightContact=0; bool contactSample=false; };
 inline float rutResistance(const GroundFeedback& g, float drive) {
     // Bounded terrain-sampled resistance, not a measured contact impulse.
     float lip=drive<0?g.rearRise:g.frontRise;
@@ -95,7 +95,7 @@ struct Trial {
     Course course=Course::Overburden;
     Vehicle vehicle=Vehicle::SurveyBall;
     float pitch=0,roll=0,wheelTurn=0,steerAngle=0;
-    float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0;
+    float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0; bool scrubActive=false;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
     bool surveyed=false;
@@ -136,6 +136,7 @@ struct Trial {
             else desired*=1.f-.75f*rim;
         }
         const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
+        scrubActive=false;
         if(vehicle==Vehicle::MarshCrawler){
             float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;
             float cap=controls.lowRange?v.lowSpeed:v.highSpeed-v.wetSpeedLoss*drag;
@@ -143,6 +144,15 @@ struct Trial {
             float grade=feedback?feedback->grade*(controls.drive<0?-1.f:1.f):0.f;
             float drive=controls.drive*cap*std::clamp(1.f-.65f*grade,.7f,1.15f)*(1.f-(controls.lowRange?.09f:.36f)*rim);
             float limit=controls.lowRange?1.45f:cap;
+            // Deliberate slow tread scrub is independent of the speed range.
+            // Only nearby actual pads (or the solver floor) permit scrub drive;
+            // no support means no artificial forward bite.
+            scrubActive=controls.scrub&&!controls.brake&&std::abs(controls.drive)>.05f&&feedback&&feedback->contactSample;
+            if(scrubActive){
+                limit=.42f;
+                drive=std::clamp(drive,-limit,limit);
+                steer=std::clamp(steer,-.22f,.22f);
+            }
             float grip=(.65f+.35f*support)*(1.f-.20f*drag);
             float rate=(controls.brake?v.brake:v.accel)*grip*stepTime;
             float l=controls.brake?0.f:std::clamp(drive+steer,-limit,limit);
@@ -157,10 +167,19 @@ struct Trial {
                 l*=sideLoss(feedback->leftWet,feedback->leftSupport);
                 r*=sideLoss(feedback->rightWet,feedback->rightSupport);
             }
+            if(scrubActive){
+                l*=std::min(1.f,feedback->leftContact*4.f);
+                r*=std::min(1.f,feedback->rightContact*4.f);
+            }
             leftTrack+=std::clamp(l-leftTrack,-rate,rate);rightTrack+=std::clamp(r-rightTrack,-rate,rate);
             velocity=(leftTrack+rightTrack)*.5f;
             heading=std::remainder(heading+std::clamp((leftTrack-rightTrack)/(2*v.halfTrack),-v.yaw,v.yaw)*grip*stepTime,6.2831853f);
-            leftTravel=std::remainder(leftTravel+leftTrack*stepTime/.24f,6.2831853f);rightTravel=std::remainder(rightTravel+rightTrack*stepTime/.24f,6.2831853f);
+            // B adds repeatable scrub to the real tread grips rather than boosting chassis speed.
+            // Wheels and legacy sphere retain their own policy; brake overrides B.
+            float lSpin=scrubActive&&controls.scrubSpin&&feedback->leftContact>0 ? controls.drive*1.8f : 0.f;
+            float rSpin=scrubActive&&controls.scrubSpin&&feedback->rightContact>0 ? controls.drive*1.8f : 0.f;
+            leftTravel=std::remainder(leftTravel+(leftTrack*stepTime/.24f+lSpin*stepTime),6.2831853f);
+            rightTravel=std::remainder(rightTravel+(rightTrack*stepTime/.24f+rSpin*stepTime),6.2831853f);
             if(feedback){pitch+=std::clamp(feedback->pitch-pitch,-.025f,.025f);roll+=std::clamp(feedback->roll-roll,-.025f,.025f);}
         }else if(v.wheels){
             // A different drive policy: speed and steering retain momentum; wheel-lane
