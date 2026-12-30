@@ -84,7 +84,7 @@ struct Controls {
     float drive=0, steer=0; // [-1,1]
     bool brake=false, lowRange=false;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; };
 inline float rutResistance(const GroundFeedback& g, float drive) {
     // Bounded terrain-sampled resistance, not a measured contact impulse.
     float lip=drive<0?g.rearRise:g.frontRise;
@@ -147,6 +147,16 @@ struct Trial {
             float rate=(controls.brake?v.brake:v.accel)*grip*stepTime;
             float l=controls.brake?0.f:std::clamp(drive+steer,-limit,limit);
             float r=controls.brake?0.f:std::clamp(drive-steer,-limit,limit);
+            // Each side has its own live terrain load. Low range trades top speed
+            // for a much smaller side-load loss; countersteer remains available.
+            if(feedback&&feedback->trackSample){
+                auto sideLoss=[&](float wet,float supported){
+                    return (1.f-(controls.lowRange?.10f:.38f)*std::clamp(wet,0.f,1.f))*
+                        (.62f+.38f*std::clamp(supported,0.f,1.f));
+                };
+                l*=sideLoss(feedback->leftWet,feedback->leftSupport);
+                r*=sideLoss(feedback->rightWet,feedback->rightSupport);
+            }
             leftTrack+=std::clamp(l-leftTrack,-rate,rate);rightTrack+=std::clamp(r-rightTrack,-rate,rate);
             velocity=(leftTrack+rightTrack)*.5f;
             heading=std::remainder(heading+std::clamp((leftTrack-rightTrack)/(2*v.halfTrack),-v.yaw,v.yaw)*grip*stepTime,6.2831853f);

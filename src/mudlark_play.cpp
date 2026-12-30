@@ -99,7 +99,7 @@ struct Run {
     SimParams params;
     std::vector<ParticleSample> particles,initial;
     GroundFeedback ground{};
-    bool paused=true, feedback=true, slopeInfluence=true, lowRange=false, rimInfluence=true;
+    bool paused=true, feedback=true, slopeInfluence=true, lowRange=false, rimInfluence=true, sideInfluence=true;
     float effort=0;
     unsigned ticks=0, lap=1, previousTicks=0;
     float minWet=1,maxWet=0,minBed=1,maxBed=0,minGrade=1,maxGrade=-1;
@@ -109,7 +109,7 @@ struct Run {
         addVehicle(scene,vehicle,course);sim.load(scene,true);sim.snapshot(initial,true);reset();
     }
     void selectVehicle(Vehicle v){vehicle=v;select(course);}
-    GroundFeedback sample() const { return profile(vehicle).wheels?measureWheels(particles,trial):course!=Course::Overburden?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); }
+    GroundFeedback sample() const { return vehicle==Vehicle::MarshCrawler?measureTracks(particles,trial):profile(vehicle).wheels?measureWheels(particles,trial):course!=Course::Overburden?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); }
     void reset(){
         sim.reset();lap=1;previousTicks=0;stage();
     }
@@ -135,6 +135,7 @@ struct Run {
         minGrade=std::min(minGrade,ground.grade);maxGrade=std::max(maxGrade,ground.grade);
         auto effective=ground;if(!slopeInfluence)effective.grade=0;
         if(!rimInfluence)effective.frontRise=effective.rearRise=0;
+        if(!sideInfluence)effective.trackSample=false;
         controls.lowRange=lowRange;
         effort=rutResistance(effective,controls.drive);
         trial.advance(controls,params,feedback?&effective:nullptr);
@@ -228,7 +229,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close){
     int bx=std::max(w-264,20);b.text(bx,y+10,L"SPEED "+decimal(std::abs(r.trial.velocity),2)+L" m/s",RGB(180,223,223),16,FW_BOLD);
     b.text(bx,y+37,(r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
     b.text(bx,y+84,(r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
-    if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
+    if(r.vehicle==Vehicle::MarshCrawler)b.text(bx,y+63,L"Clay L "+decimal(r.ground.leftWet*100,0)+L"% R "+decimal(r.ground.rightWet*100,0)+L"%",RGB(176,201,204),13); else if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
     else { b.fill(bx,y+62,220,6,RGB(49,58,60));b.fill(bx,y+62,int(220*r.ground.wetFraction),6,RGB(151,92,49)); }
 }
 struct Input{
@@ -478,6 +479,42 @@ int rangeWitness(){
     r.reset();log<<"reset low "<<r.lowRange<<" effort "<<r.effort<<'\n';
     return high.peak>.1f&&high.loaded>0&&off.peak==0&&dry.peak<high.peak&&high.advance<off.advance&&low.advance>.5f&&low.early>high.early+.04f&&low.earlySpeed>high.earlySpeed+.15f&&!high.bad&&!low.bad&&!off.bad&&!dry.bad&&!r.lowRange&&r.effort==0?0:51;
 }
+int sideLoadWitness(){
+    setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-side-witness.txt");
+    struct Result{float heading=0,dx=0,peakSplit=0,sideDiff=0,speed=0,returnDist=0;unsigned bad=0,total=0,awake=0,loaded=0;};
+    auto run=[&](bool mirror,bool low,bool influence,bool dry){
+        r.vehicle=Vehicle::MarshCrawler;r.course=Course::Overburden;r.scene=overburden();
+        // Native asymmetric lane fixture at the normal start, with equal geometric
+        // stock in mirrored and dry controls. Material only changes one strip.
+        for(size_t i=0;i<r.scene.pos.size();++i){
+            auto q=r.scene.pos[i];float z=q.z-start.z;
+            if((r.scene.phase[i]&255u)==0&&q.x<-.8f&&std::abs(z)<.80f){
+                bool soft=mirror?z>0:z<0;
+                if(!dry&&soft)r.scene.phase[i]=(r.scene.phase[i]&~255u)|1u;
+            }
+        }
+        addVehicle(r.scene,r.vehicle,r.course);r.sim.load(r.scene,true);r.sim.snapshot(r.initial,true);r.reset();
+        r.paused=false;r.lowRange=low;r.sideInfluence=influence;
+        Result v;v.total=unsigned(r.initial.size());
+        for(int i=0;i<65&&r.trial.end==End::Running;++i){
+            r.advance({1,0,false});float d=r.ground.leftWet-r.ground.rightWet;
+            if(std::abs(d)>std::abs(v.peakSplit))v.peakSplit=d;
+            v.sideDiff=std::max(v.sideDiff,std::abs(r.trial.leftTrack-r.trial.rightTrack));v.loaded+=std::abs(d)>.35f;
+            v.awake=std::max(v.awake,r.sim.stats().awake);
+        }
+        v.heading=r.trial.heading;v.dx=r.trial.pos.x-start.x;v.speed=r.trial.velocity;
+        if(!dry&&influence){render(bmp,r,false,true);bmp.save(mirror?"side-mirror.bmp":low?"side-low.bmp":"side-high.bmp");}
+        // Ordinary brake and reverse in low range to recover distance from the pocket.
+        for(int i=0;i<45&&r.trial.end==End::Running;++i)r.advance({0,0,true});
+        float from=r.trial.pos.x;r.lowRange=true;
+        for(int i=0;i<50&&r.trial.end==End::Running;++i)r.advance({-1,0,false});
+        v.returnDist=from-r.trial.pos.x;v.bad=r.sim.stats().badParticles;
+        log<<"arm "<<mirror<<low<<influence<<dry<<" yaw "<<v.heading<<" dx "<<v.dx<<" speed "<<v.speed<<" wet_split "<<v.peakSplit<<" side_speed_diff "<<v.sideDiff<<" loaded_ticks "<<v.loaded<<" recovered "<<v.returnDist<<" particles "<<v.total<<" awake "<<v.awake<<" bad "<<v.bad<<std::endl;
+        return v;
+    };
+    auto high=run(false,false,true,false),low=run(false,true,true,false),mirror=run(true,false,true,false),off=run(false,false,false,false),dry=run(false,false,true,true);
+    return high.peakSplit>.5f&&mirror.peakSplit<-.5f&&high.heading<-.08f&&mirror.heading>.08f&&std::abs(low.heading)<std::abs(high.heading)&&std::abs(off.heading)<.01f&&std::abs(dry.heading)<.05f&&high.returnDist>.25f&&!high.bad&&!low.bad&&!mirror.bad&&!off.bad&&!dry.bad?0:78;
+}
 int crawlerWitness(){
     setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-crawler-witness.txt");
     r.select(Course::Terrace);r.selectVehicle(Vehicle::MarshCrawler);const auto stock=r.initial.size()-trackPadCount*grainsPerPad;
@@ -646,6 +683,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--side-witness")return sideLoadWitness();
     if(std::wstring(args)==L"--crawler-witness")return crawlerWitness();
     if(std::wstring(args)==L"--roster-witness")return rosterWitness();
     if(std::wstring(args)==L"--range-witness")return rangeWitness();
@@ -658,4 +696,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}

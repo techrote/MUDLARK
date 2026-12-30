@@ -89,5 +89,14 @@ int main() try {
     for(int i=0;i<50;++i)skid.advance({0,1,false},p,&flat);
     require(skid.heading>.5f&&std::abs(skid.velocity)<.001f&&skid.leftTrack>0&&skid.rightTrack<0,"opposed track pivot");
     setVehiclePose(p,skid);require(p.gripCount==8&&!p.ball,"track grips");
+    std::vector<ParticleSample> lanes;
+    Trial split;split.vehicle=Vehicle::MarshCrawler;split.pos={0,.30f,0};
+    for(int x=-4;x<=4;++x)for(int side:{-1,1})for(int k=-1;k<=1;++k)
+        lanes.push_back({unsigned(lanes.size()),{x*.09f,.026f,side*.28f+k*.05f},{0,0,0},.026f,unsigned(side<0?1:0),0});
+    auto lane=measureTracks(lanes,split);
+    require(lane.leftWet>.99f&&lane.rightWet<.01f&&lane.leftSupport>.99f&&lane.rightSupport>.99f,"full distinct side lane coverage");
+    Trial highSide=split,lowSide=split,controlSide=split;auto neutral=lane;neutral.trackSample=false;
+    for(int i=0;i<60;++i){highSide.advance({1,0,false,false},p,&lane);lowSide.advance({1,0,false,true},p,&lane);controlSide.advance({1,0,false,false},p,&neutral);}
+    require(highSide.heading<-.2f&&std::abs(lowSide.heading)<std::abs(highSide.heading)&&std::abs(controlSide.heading)<.001f,"side load and low-range recovery policy");
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

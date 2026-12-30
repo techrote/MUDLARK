@@ -141,3 +141,7 @@ Run `--roster-witness` from an isolated writable directory with the same SM75 bu
 ### Marsh Crawler qualification
 
 `--crawler-witness` runs the Terrace start, no-throttle pivot, countersteer, braking and ordinary forward drive with the eight real native pad grips, comparing stock positions against a duration-matched stationary run and pivot against Ridge Buggy. Exact reset and return to the Survey Ball checked. Drive is kinematic, the chassis is visual, pad geometry is a sparse approximation, and terrain response is sampled rather than force-integrated. Not a human playtest or FPS benchmark.
+
+### Crawler side-load witness
+
+Run `--side-witness` from an isolated writable directory. It uses the real Overburden native stock with one material strip changed near the ordinary course start. Five matched arms: left wet/high range, left wet/low, mirrored right wet/high, left wet with only side-specific effects disabled, and dry. Every arm drives with equal controls, then brakes and reverses in low range. All vehicle tread grips remain actual solver contacts; side feedback samples nonoverlapping full tread corridors, with five occupancy bins per side. The measured wet fraction and occupancy affect target side speed, not a computed contact force. Captures/logs are offscreen only; this is a test fixture, not a new shipped course.

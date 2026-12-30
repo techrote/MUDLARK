@@ -111,4 +111,31 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
     float y=v.wheelRadius+v.wheelDrop+surface-.019f-.055f*moisture;
     return {std::clamp(y,v.wheelRadius+v.wheelDrop,.70f),moisture,surface,total,std::tan(pitch),std::max(0.f,front),std::max(0.f,rear),pitch,roll,float(supported)/wheelCount};
 }
+// Side lanes cover the full projected tread footprint, including the centre
+// between the four old virtual wheel sampling points. Count each grain once.
+// Support is occupied longitudinal bins, not a claim of resolved contact force.
+inline GroundFeedback measureTracks(const std::vector<ParticleSample>& grains,const Trial& t){
+    auto g=measureWheels(grains,t);
+    const auto v=profile(t.vehicle);const float c=std::cos(t.heading),sn=std::sin(t.heading);
+    unsigned count[2]{},wet[2]{},bins[2][5]{};
+
+    for(const auto& p:grains){
+        if(p.material>2||p.position.y>t.pos.y-v.wheelDrop+.10f)continue;
+        float dx=p.position.x-t.pos.x,dz=p.position.z-t.pos.z;
+        float x=dx*c+dz*sn,z=dz*c-dx*sn;
+        if(std::abs(x)>.44f||std::abs(std::abs(z)-v.halfTrack)>.145f)continue;
+        int i=z>0?1:0,k=std::clamp(int((x+.44f)/.88f*5),0,4);
+        ++count[i];++bins[i][k];wet[i]+=p.material==1;
+
+    }
+    float occupied[2]{};
+    for(int i=0;i<2;++i)for(int k=0;k<5;++k)occupied[i]+=(bins[i][k]>=3)?.2f:0.f;
+    g.leftWet=count[0]?float(wet[0])/count[0]:0;
+    g.rightWet=count[1]?float(wet[1])/count[1]:0;
+    g.leftSupport=occupied[0];g.rightSupport=occupied[1];g.trackSample=true;
+    g.support=(occupied[0]+occupied[1])*.5f;
+    g.wetFraction=count[0]+count[1]?float(wet[0]+wet[1])/(count[0]+count[1]):0;g.samples=count[0]+count[1];
+    return g;
+}
+
 }
