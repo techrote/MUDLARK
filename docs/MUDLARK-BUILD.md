@@ -110,7 +110,7 @@ stock and its existing displacement/velocity state. The rover is staged back
 at the start without stepping or sweeping through the intervening terrain;
 the current lap clock, gates and survey reset. Enter starts the new lap.
 The prior lap time remains visible. R performs a full fresh reset instead;
-1/2/3 also load independent fresh courses. L is ignored before completion.
+1/2/3/4 also load independent fresh courses. L is ignored before completion.
 Run `--relap-witness` in a writable directory to test two actual successive
 Overburden runs with the normal action state and capture four offscreen frames.
 
@@ -150,3 +150,7 @@ Run `--side-witness` from an isolated writable directory. It uses the real Overb
 ### Crawler rut scrub witness
 
 Hold **B** while driving W/S on Marsh Crawler to use a deliberately slow, contact-qualified tread scrub independent of G low range; Space stops the scrub, and B is ignored on the other two profiles. Actual sampled pad underside proximity to grain geometry or floor is a distinct diagnostic from longitudinal corridor occupancy, and unsupported sides cannot manufacture scrub drive. `--rut-witness` loads a raised wet-stock fixture at the normal Overburden spawn with the same source stock for both arms. Both drive in scrub mode, but the control disables only the extra independent pad circulation (ordinary tread movement remains). It records travel, wet grain and mound displacement, nearby actual pad counts, reverse retreat, stock, awake counts and native step time, and emits two offscreen GDI captures. This is a test fixture and a bounded kinematic support proxy, not measured forces, frame rate, manual play or an added course.
+
+### Rut Ascent (4) and recovery witness
+
+Press **4** in the standalone player to stage the physical raised clay lip, dry shoulder and familiar ordered gates. **V** retains the selected course but stages a new vehicle/world. **B+W/S** is the crawler's scrub preparation; try G for the next low-range drive, or steer around the wet mound. Use the existing R fresh reset. The previously private `--rut-witness` still uses its identical native fixture; the new selectable course uses that same authored source. `--recovery-witness` compares the actual supported crawler scrub with circulation disabled and an ordinary Buggy strategy, measures post-prep forward travel, first gate from trial start, peak sampled bed and reverse retreat; it emits four offscreen captures and a plain receipt. It asserts matched crawler travel, measurable bed reduction, first-gate crossing and safe reverse with zero bad particles. It does not require increased speed, because real evidence does not support that claim. Run in an isolated working directory using the normal native target and preserve any existing receipts. No complete human lap or force-solver claim.

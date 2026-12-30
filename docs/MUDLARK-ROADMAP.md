@@ -28,7 +28,7 @@ Keep the old three selectable courses and their scoped legacy controls. Do not r
 
 ### Source orientation
 
-- `src/mudlark.h`: fixed-step trial, commands, existing three course constructors and gates, directional bank and low-range contract. Preserve old behavior while introducing vehicle/course data rather than cloning the whole game for each archetype.
+- `src/mudlark.h`: fixed-step trial, commands, original three course constructors and gates plus the authored Rut Ascent, directional bank and low-range contract. Preserve old behavior while introducing vehicle/course data rather than cloning the whole game for each archetype.
 - `src/mudlark_ground.h`: actual particle snapshots sampled for footprint, material fraction, shoulder grade and directional bank rise. Reuse this measured state; extend the sampling geometry to suit different contact layouts only after a useful witness.
 - `src/mudlark_play.cpp`: live standalone action handler, native run/scene reset, GDI render and offscreen witnesses. Keep simulation/input and visual-only camera separate. Avoid hiding a physics flaw in the renderer.
 - `src/sim.h`, `src/colliders.cuh`, `src/work.cuh`, `src/bake.cpp`, `src/fracture_test.cpp`: inspect actual native motion, impulse readback, contact/fracture and units before introducing a reciprocal feedback path; do not assume a ball collider emits measured wheel torque.
@@ -125,3 +125,5 @@ The owner requested a persistent staged effort, not isolated one-off prototypes.
 ## 5. Foundation notes retained
 
 The original roadmap's valid engineering distinctions remain: preserve Granularity editor/Blender entry; make the terrain push back through verified actual contact rather than ungrounded claims of two-way traction; choose replayable courses and a modest portable starter mode, scale up only where useful; measure native count/step/render/memory separately and avoid whole-scene render synchronization. Original starting plan lives in the history preceding this documentation revision and the original design/build guides. Do not repeat finished small witnesses simply because they appear in those notes.
+
+**Stage B checkpoint (Rut Ascent):** the fourth course now exposes an actual raised wet lip and dry shoulder, with native matched scrub-to-forward/reverse comparison. The preparation changes subsequent bed height, but matched crawler clearance and crossing time do not improve. Keep this as a negative result; next recoverable obstruction or attachment should prove consequential clearance against a blocked/disabled control before claiming stronger traction. Three original courses and all roster profiles are retained.

@@ -68,6 +68,18 @@ int main() try {
     require(frostGates[3].x>3&&courseMarker(Course::Frost).z!=marker.z,"distinct frost finish and survey");
     printf("frost grains %zu, matched downhill gravel/snow speeds %.3f/%.3f\n",ice.pos.size(),gravelRun.velocity,snowRun.velocity);
     const Scene baseline=overburden();
+    const Scene ascent=rutAscent(),freshAscent=rutAscent();
+    require(ascent.pos.size()>baseline.pos.size()&&ascent.pos.size()==freshAscent.pos.size()&&ascent.phase==freshAscent.phase,"finite authored rut stock is deterministic");
+    size_t raised=0,dryShoulder=0;
+    for(size_t i=0;i<ascent.pos.size();++i){
+        auto q=ascent.pos[i];unsigned mat=ascent.phase[i]&255u;
+        if(q.x>start.x+.25f&&q.x<start.x+1.27f&&std::abs(q.z-start.z)<.56f&&q.y>.14f&&mat==1)++raised;
+        if(q.x>start.x+.25f&&q.x<start.x+1.27f&&q.z>start.z+.60f&&q.z<start.z+1.f&&mat==0)++dryShoulder;
+        if(i<baseline.pos.size()&&(baseline.phase[i]&kFlagPinned))require(ascent.phase[i]==baseline.phase[i],"rut authoring preserves pinned stock");
+    }
+    require(raised>150&&dryShoulder>50&&courseGates(Course::RutAscent)[0].x==gates[0].x,"actual raised loose clay and usable dry shoulder with unchanged gates");
+    printf("rut ascent authored grains %zu, elevated clay %zu, dry shoulder %zu\n",ascent.pos.size(),raised,dryShoulder);
+
     Scene buggy=baseline;addVehicle(buggy,Vehicle::RidgeBuggy,Course::Overburden);
     require(buggy.grips.size()==4&&buggy.pos.size()==baseline.pos.size()+216,"actual native tread setup");
     for(size_t i=baseline.pos.size();i<buggy.pos.size();++i){

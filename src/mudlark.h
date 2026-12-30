@@ -20,7 +20,7 @@ constexpr std::array<Gate,4> gates{{
 }};
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
-enum class Course { Overburden, Terrace, Frost };
+enum class Course { Overburden, Terrace, Frost, RutAscent };
 enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
 inline constexpr Vehicle nextVehicle(Vehicle v){return v==Vehicle::SurveyBall?Vehicle::RidgeBuggy:v==Vehicle::RidgeBuggy?Vehicle::MarshCrawler:Vehicle::SurveyBall;}
 struct DriveProfile {
@@ -272,6 +272,26 @@ inline Scene overburden() {
     for(int i=0;i<30;++i) {
         float a=i*(6.2831853f/30);
         add(marker.x+.50f*std::cos(a),.065f,marker.z+.50f*std::sin(a),grain,5,true);
+    }
+    return s;
+}
+
+// A selectable finite-stock wet lip and dry shoulder. Unlike a hidden
+// obstacle, every loose grain can be displaced by vehicle grips.
+inline Scene rutAscent() {
+    Scene s=overburden();
+    for(size_t i=0;i<s.pos.size();++i){
+        auto q=s.pos[i];
+        if((s.phase[i]&255u)==0&&q.x>start.x-.35f&&q.x<start.x+1.2f&&std::abs(q.z-start.z)<.56f)
+            s.phase[i]=(s.phase[i]&~255u)|1u;
+    }
+    for(int x=0;x<20;++x)for(int z=-10;z<=10;++z){
+        float px=start.x+.26f+x*.052f,pz=start.z+z*.052f;
+        int layers=1+int(4*std::max(0.f,1.f-std::abs(x-6.f)/8.f));
+        for(int y=0;y<layers;++y){
+            s.pos.push_back({px+(y&1)*.012f,.078f+y*.050f,pz,grain});
+            s.vel.push_back({0,0,0,0});s.phase.push_back(makePhase(1,0,unsigned((x*37+z*17+y*131)&65535)));
+        }
     }
     return s;
 }
