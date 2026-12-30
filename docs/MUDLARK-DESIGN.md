@@ -1,5 +1,8 @@
 # MUDLARK game design
 
+> Foundation notes. For current owner-approved hybrid arcade/trials, vehicle experiments, larger active physical terrain, optional persistent mode and workshop direction, follow [the current epic roadmap](MUDLARK-ROADMAP.md) ([issue #2](https://github.com/techrote/MUDLARK/issues/2)). The original player loop and terrain evidence below remain useful, not the complete new scope.
+
+
 ## What makes it a game
 
 **Read the surface, commit to a line, recover when it changes.** The player should anticipate how the darker clay patch, exposed rock, compact track or loose bank will change the next steering decision. Displacement must be real solver state. A skin decal on an unchanged bed is not a rut, and a pre-timed sink is not bogging.

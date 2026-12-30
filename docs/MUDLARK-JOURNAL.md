@@ -171,3 +171,10 @@ actual Snow model. Offscreen DevRig SM75/CUDA 12.8.93, final witness exit 0:
 - Next: owner manual evaluator/handling feedback before adding more
   controller complexity or courses. No foreground input, Vulkan or AMD
   qualification claimed; no actual dynamic torque coupling.
+
+
+## 2026-12-30 — Owner direction: living-terrain epic (planning only)
+
+- Planning anchor: `7ba46159d8a12f28b6f88e885cd34c56f89da945`, existing draft PR #1. Owner chose a hybrid of arcade off-road speed and heavy terrain trials, exploration of fundamentally distinct drive systems with potential later focus, and optional but important persistent terrain. Increase real active physics volumes and energetic interactions; retain the inexpensive renderer for now.
+- Current roadmap: [MUDLARK-ROADMAP.md](MUDLARK-ROADMAP.md), [implementation guide](MUDLARK-EPIC-GUIDE.md), [epic tracking issue #2](https://github.com/techrote/MUDLARK/issues/2). Source-only doc revision; no mechanics implemented or new runtime claim. Preserve legacy Overburden, Terrace, Frost, re-lap and range.
+- Next productive wake: build Stage A vehicle/drive profile and one playable new drive/contact prototype on the existing native entry. Verify actual physical response and contrast with existing baseline; keep remaining work as explicit checkpoints. No renderer redesign or route replay for its own sake.

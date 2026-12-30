@@ -9,7 +9,8 @@ The first playable target is **Overburden Run**: one short quarry bowl, a safe h
 **Current status:** Overburden Run has a separate native CUDA/Win32 game window; build the `mudlark-play.exe` target as documented below. W/S or Up/Down drive, A/D or Left/Right steer, Space brakes, G toggles low range, Tab toggles overhead, C follows the player up close, Enter starts/pauses, L stages another lap after finishing (preserving the grains), and R restores a fresh trial. The native granular bed is rendered directly, and current bed height and clay content affect the kinematic sphere's support height, acceleration and steering. G gives slower travel but stronger crawl response when the sampled wet bank rises ahead; the live Bank readout shows the computed resistance. This is measured terrain feedback, not a force-integrated rover. The original Vulkan editor's opt-in `--mudlark 1` mode remains available with the previous authored handling; its default launch stays unchanged.
 
 - [Game design](docs/MUDLARK-DESIGN.md): vehicle feel, terrain vocabulary and course progression.
-- [Implementation roadmap](docs/MUDLARK-ROADMAP.md): native integration, acceptance evidence and handoff.
+- [Living-terrain arcade/trials epic roadmap](docs/MUDLARK-ROADMAP.md): differentiated vehicle roster, active volume, dynamic courses, persistent terrain and completion criteria.
+- [Epic issue #2](https://github.com/techrote/MUDLARK/issues/2) and [hourly implementation guide](docs/MUDLARK-EPIC-GUIDE.md): staged delivery and schedule checkpoints.
 - [Building and testing](docs/MUDLARK-BUILD.md): Windows, CUDA/HIP and DevRig notes.
 - [Engineering journal](docs/MUDLARK-JOURNAL.md): current checkpoint and next concrete task.
 - [Original Granularity README](GRANULARITY.md) and [artist guide](docs/START.md): existing editor and tools.
