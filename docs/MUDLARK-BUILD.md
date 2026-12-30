@@ -102,3 +102,14 @@ more than 80 ticks in majority-snow contact, the gravel line fewer than
 60. The interaction changes actual native Snow grain positions; there
 is no authored animation or scripted vehicle path in gameplay. The
 vehicle is still a terrain-sampled kinematic proxy.
+
+### Persistent terrain re-lap
+
+After completion, press **L** to stage another lap with the same native solver
+stock and its existing displacement/velocity state. The rover is staged back
+at the start without stepping or sweeping through the intervening terrain;
+the current lap clock, gates and survey reset. Enter starts the new lap.
+The prior lap time remains visible. R performs a full fresh reset instead;
+1/2/3 also load independent fresh courses. L is ignored before completion.
+Run `--relap-witness` in a writable directory to test two actual successive
+Overburden runs with the normal action state and capture four offscreen frames.

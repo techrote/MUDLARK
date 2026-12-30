@@ -122,3 +122,24 @@ actual Snow model. Offscreen DevRig SM75/CUDA 12.8.93, final witness exit 0:
   AMD or wheel-force qualification claimed.
 - Next: persistent lap-rut variant if useful, improved wheel/rover art and
   normal manual play qualification; retain independent course reset.
+
+### Persistent ground re-lap and survey rover polish
+
+- L after a completed run stages a new lap without resetting or stepping
+  native terrain; no invisible sweep between finish and start. Prior lap
+  time, lap number and fresh reset are visible in the HUD. L before finish
+  has no effect. Course selection and R still reset the world. The sphere
+  retains its actual collision footprint and gains a teal armored shell,
+  heading band and amber instrument light, rather than cosmetic fake wheels.
+- DevRig SM75/CUDA 12.8.93 final `--relap-witness`: first lap 479 ticks,
+  second 486 ticks; both finished four gates plus survey with zero bad
+  particles. At stage, zero particle position differences; 4,140 wet
+  grains remained shifted over 8 cm from initial terrain (includes normal
+  settling, not a fresh matched stationary attribution). Second lap changed
+  a further 723 wet positions by over 8 cm. Full reset zero mismatches,
+  lap 1 and previous time cleared. Premature re-lap refused. Actual
+  1280x820 staged/close views inspected, no foreground input. Existing
+  controller remains terrain-sampled kinematic, not wheel-force integrated.
+- Next: try the private standalone player and improve actual manual feel;
+  continued recovery/terrain mechanics should remain distinct, not more
+  redundant course shells. No Vulkan/AMD qualification.

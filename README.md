@@ -2,11 +2,11 @@
 
 **A downhill and cross-country trials game where the track remembers every pass.**
 
-Drive a compact quarry rover across wet clay, loose spoil and packed snow. Pick a line before the wheels dig in, carry enough momentum to get out, and decide whether the tempting shortcut will still exist after you hit it. A second lap can mean following the trench you made or taking the long way around a collapsed shelf.
+Drive a compact quarry rover across wet clay, loose spoil and packed snow. Pick a line before the wheels dig in, carry enough momentum to get out, and decide whether the tempting shortcut will still exist after you hit it. After finishing, press L to start another lap while retaining the actual displaced terrain; choose whether to follow the rut or seek firmer ground.
 
 The first playable target is **Overburden Run**: one short quarry bowl, a safe haul road and a shorter cut through a wet spoil bank, with a real displaced rut you can see on the way back. Clear three ordered checkpoints, optionally recover the survey marker, and then cross the finish. Reset returns the ground as well as the clock.
 
-**Current status:** Overburden Run has a separate native CUDA/Win32 game window; build the `mudlark-play.exe` target as documented below. W/S or Up/Down drive, A/D or Left/Right steer, Space brakes, Tab toggles overhead, C follows the player up close, Enter starts/pauses and R restores the trial. The native granular bed is rendered directly, and current bed height and clay content affect the kinematic sphere's support height, acceleration and steering. This is measured terrain feedback, not a force-integrated rover. The original Vulkan editor's opt-in `--mudlark 1` mode remains available with the previous authored handling; its default launch stays unchanged.
+**Current status:** Overburden Run has a separate native CUDA/Win32 game window; build the `mudlark-play.exe` target as documented below. W/S or Up/Down drive, A/D or Left/Right steer, Space brakes, Tab toggles overhead, C follows the player up close, Enter starts/pauses, L stages another lap after finishing (preserving the grains), and R restores a fresh trial. The native granular bed is rendered directly, and current bed height and clay content affect the kinematic sphere's support height, acceleration and steering. This is measured terrain feedback, not a force-integrated rover. The original Vulkan editor's opt-in `--mudlark 1` mode remains available with the previous authored handling; its default launch stays unchanged.
 
 - [Game design](docs/MUDLARK-DESIGN.md): vehicle feel, terrain vocabulary and course progression.
 - [Implementation roadmap](docs/MUDLARK-ROADMAP.md): native integration, acceptance evidence and handoff.
@@ -22,3 +22,5 @@ Terrace Cut (raised native shale shelf, lower cohesive clay survey and return
 berm). Press **1** to return to Overburden Run. The slope and moisture readings
 come from simulated particles; both lines, reverse recovery and exact retry
 have native offscreen evidence in the [journal](docs/MUDLARK-JOURNAL.md).
+
+**Frost Runout (3)** is the third course: downhill gravel shoulder versus loose snow drift. **L** stages a fresh clock and gates on the existing live ground after finishing any of the three trials. Prior lap time appears next to the current terrain readout. **R** or changing course restores fresh terrain.
