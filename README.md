@@ -6,7 +6,7 @@ Drive a compact quarry rover across wet clay, loose spoil and packed snow. Pick 
 
 The first playable target is **Overburden Run**: one short quarry bowl, a safe haul road and a shorter cut through a wet spoil bank, with a real displaced rut you can see on the way back. Clear three ordered checkpoints, optionally recover the survey marker, and then cross the finish. Reset returns the ground as well as the clock.
 
-**Current status:** Overburden Run is an opt-in native game slice. Launch the built Granularity executable with `--mudlark 1`. W/S or Up/Down drive, A/D or Left/Right steer, Space brakes, C changes to the quarry overview, and R retries. No argument still opens the stock editor. Granularity's native solver moves the actual bed; the first rover is a player-driven kinematic sphere with authored wet-ground handling, not a two-way drivetrain.
+**Current status:** Overburden Run has a separate native CUDA/Win32 game window; build the `mudlark-play.exe` target as documented below. W/S or Up/Down drive, A/D or Left/Right steer, Space brakes, Tab toggles overhead, C follows the player up close, Enter starts/pauses and R restores the trial. The native granular bed is rendered directly, and current bed height and clay content affect the kinematic sphere's support height, acceleration and steering. This is measured terrain feedback, not a force-integrated rover. The original Vulkan editor's opt-in `--mudlark 1` mode remains available with the previous authored handling; its default launch stays unchanged.
 
 - [Game design](docs/MUDLARK-DESIGN.md): vehicle feel, terrain vocabulary and course progression.
 - [Implementation roadmap](docs/MUDLARK-ROADMAP.md): native integration, acceptance evidence and handoff.

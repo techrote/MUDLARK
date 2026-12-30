@@ -33,6 +33,7 @@ struct Controls {
     float drive=0, steer=0; // [-1,1]
     bool brake=false;
 };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; };
 struct Trial {
     Vec3 pos=start;
     float heading=0, velocity=0; // +X, m/s
@@ -41,8 +42,8 @@ struct Trial {
     std::array<int,gates.size()> splits{};
     End end=End::Running;
 
-    // This is authored terrain-dependent handling, not solver-derived force feedback.
-    void advance(Controls controls, SimParams& sim) {
+    // Optional measured support/traction changes the kinematic driver; the default editor mode retains authored handling.
+    void advance(Controls controls, SimParams& sim, const GroundFeedback* feedback=nullptr) {
         sim.ball=true;
         sim.ballRadius=radius;
         sim.ballFrom=sim.ballTo=pos;
@@ -51,16 +52,17 @@ struct Trial {
         controls.steer=std::clamp(controls.steer,-1.f,1.f);
         ++ticks;
         const bool wet=spoil(pos.x,pos.z);
+        const float drag=feedback ? std::clamp(feedback->wetFraction,0.f,1.f) : float(wet);
         spoilTicks+=wet;
         const float desired=controls.brake ? 0.f :
-            controls.drive * (controls.drive<0 ? 1.05f : wet ? 1.43f : 2.42f);
-        const float delta=(controls.brake ? 6.2f : wet ? 2.4f : 3.5f)*stepTime;
+            controls.drive * (controls.drive<0 ? 1.05f : (feedback ? 2.42f-.99f*drag : wet ? 1.43f : 2.42f));
+        const float delta=(controls.brake ? 6.2f : (feedback ? 3.5f-1.1f*drag : wet ? 2.4f : 3.5f))*stepTime;
         velocity+=std::clamp(desired-velocity,-delta,delta);
-        const float yawRate=(wet ? 1.55f : 2.28f) * (.36f+.64f*std::min(1.f,std::abs(velocity)));
+        const float yawRate=(feedback ? 2.28f-.73f*drag : wet ? 1.55f : 2.28f) * (.36f+.64f*std::min(1.f,std::abs(velocity)));
         heading=std::remainder(heading + controls.steer*yawRate*stepTime*(velocity<-.05f?-1.f:1.f),6.2831853f);
         pos.x+=std::cos(heading)*velocity*stepTime;
         pos.z+=std::sin(heading)*velocity*stepTime;
-        const float deck=spoil(pos.x,pos.z) ? .267f : .29f;
+        const float deck=feedback?feedback->targetY:spoil(pos.x,pos.z) ? .267f : .29f;
         pos.y+=std::clamp(deck-pos.y,-.035f,.035f)*.36f;
         sim.ballTo=pos;
         if(pos.x<minX+.10f || pos.x>maxX-.10f || pos.z<minZ+.1f || pos.z>maxZ-.10f) {

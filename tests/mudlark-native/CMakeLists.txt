@@ -13,3 +13,10 @@ target_compile_options(mudlark-native PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-use_fa
 if(MSVC)
   target_compile_options(mudlark-native PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/Zc:preprocessor;-Xcompiler=/EHsc>)
 endif()
+
+if(WIN32)
+  add_executable(mudlark-play WIN32 ${ROOT}/src/mudlark_play.cpp ${ROOT}/src/sim.cu ${ROOT}/src/scene.cpp ${ROOT}/src/fatal.cpp)
+  target_include_directories(mudlark-play PRIVATE ${ROOT}/src)
+  target_link_libraries(mudlark-play PRIVATE CUDA::cudart_static gdi32 user32)
+  target_compile_options(mudlark-play PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-use_fast_math;-Xcompiler=/Zc:preprocessor;-Xcompiler=/EHsc>)
+endif()

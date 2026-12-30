@@ -44,3 +44,29 @@ mudlark-proof\mudlark-native.exe
 It runs matched no-input and driven simulations, compares native particle IDs
 and persistent displacement after the finish, and checks that retry restores
 every particle and that pinned landmarks did not move. It does not exercise Vulkan rendering.
+
+
+### Standalone Windows game (CUDA + GDI)
+
+The same independent CUDA witness CMake project also builds the separate
+`mudlark-play.exe` program on Windows. No Vulkan SDK is required for this
+front end. It builds against the actual original simulation, not a
+simplified substitute; CUDA 12.8.93 with VS2022/MSVC and SM75 was verified.
+From the already configured x64 developer shell:
+
+```bat
+cmake -S tests/mudlark-native -B mudlark-proof -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75
+cmake --build mudlark-proof --target mudlark-play
+mudlark-proof\mudlark-play.exe
+```
+
+The game opens paused, with its controls displayed. The native grain
+snapshot drives both the renderer and the bounded local ground
+measurement. The separate `--witness` invocation uses binary keyboard
+action state and the same game/render functions without opening a
+window. Run from a disposable working directory; on Windows wait
+on the GUI-subsystem process. It writes four BMP frames and a receipt
+text file. Exit zero requires a genuine ordered finish and survey,
+changed native ground vs a stationary run, different handling with
+measured terrain disabled under identical commands, failure on a wrong
+line, and exact native reset. These are not human-input or Vulkan tests.

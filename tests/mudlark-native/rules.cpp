@@ -1,4 +1,5 @@
 #include "drive.h"
+#include "mudlark_ground.h"
 #include <cstdio>
 #include <stdexcept>
 static void require(bool p,const char* what){if(!p) throw std::runtime_error(what);}
@@ -20,5 +21,19 @@ int main() try {
         require(t.end==End::Complete && t.next==4 && t.surveyed==wet,"route did not finish with intended survey state");
         require(t.splits[0]<t.splits[1] && t.splits[1]<t.splits[2] && t.splits[2]<t.splits[3],"gates must be sequential");
     }
+    // Local measurements distinguish dry shallow stock, wet raised stock and a tall pinned marker.
+    std::vector<ParticleSample> pile;
+    for(int z=-1;z<=1;++z)for(int x=-1;x<=1;++x)
+        pile.push_back({unsigned(pile.size()),{x*.10f,.026f,z*.10f},{0,0,0},.026f,0,0});
+    auto dry=measureGround(pile,{0,.29f,0});
+    for(auto& g:pile){g.position.y=.20f;g.material=1;}
+    pile.push_back({99,{0,.9f,0},{0,0,0},.026f,5,0});
+    auto clay=measureGround(pile,{0,.29f,0});
+    require(dry.samples==9 && clay.samples==9 && dry.wetFraction==0 && clay.wetFraction==1,"ground measurement material filter");
+    require(clay.targetY>dry.targetY+.08f && clay.surface>dry.surface+.14f,"ground height feedback");
+    Trial dryT,clayT; dryT.pos={0,.29f,0};clayT=dryT;
+    for(int i=0;i<12;++i){dryT.advance({1,0,false},p,&dry);clayT.advance({1,0,false},p,&clay);}
+    require(dryT.velocity>clayT.velocity && clayT.pos.y>dryT.pos.y,"measured handling response");
+    printf("ground feedback: dry %.3f m, wet %.3f m; dry/wet speed %.3f/%.3f\n",dry.targetY,clay.targetY,dryT.velocity,clayT.velocity);
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

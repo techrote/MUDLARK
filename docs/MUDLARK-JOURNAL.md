@@ -30,3 +30,39 @@ This verifies native terrain response and reset, not window startup,
 steering feel, camera composition, or in-game Vulkan readability. The
 next gate is a full Windows Vulkan build/playtest; the CUDA witness host
 does not currently have the Vulkan SDK/shader compiler.
+
+
+## Overburden Run: standalone native window and measured ground support
+
+- A separate Windows CUDA/GDI front end uses real per-particle snapshots,
+  oblique/overhead and player-follow views, native altitude tint, visible
+  heading, ordered gate indicators, survey, speed/bed height/clay HUD,
+  manual steering and braking, pause on focus loss and instant retry.
+  The old editor and opt-in Vulkan authored driver stay unchanged.
+- The controller reads a fixed 3x3 footprint of particle top maxima
+  and takes their median; it ignores non-ground landmarks and distant
+  airborne grains. The actual local clay fraction slows drive and
+  yaw; actual bed height changes support height with bounded response.
+  The ball physically displaces the bed that supplies its next sample.
+  This is kinematic support/traction feedback, not momentum-conserving
+  force/torque integration, suspension or a wheel model.
+- DevRig GTX 1650 Super, CUDA 12.8.93/SM75/MSVC 19.44 Release.
+  Final executable witness: 26,683 real grains; four gates and optional
+  survey completed in 487 control ticks (8.12 simulated seconds), ground
+  clay 0–100%, bed height 5.2–25.2 cm. Matched stationary arm 1,149
+  wet grains displaced >8 cm and 654 with height difference >3.5 cm,
+  zero moved landmarks or reset mismatches, zero reported bad particles.
+  The identical recorded keyboard actions with footprint feedback
+  disabled still completed the course, but differed by up to 0.151 m
+  in support height, 0.323 m in planar position and 0.461 m/s in speed.
+  Wrong-line input hit the boundary; stationary input did not score.
+  Paused input does not advance. Four actual offscreen GDI captures
+  inspected at 1280x820; witness 2.84 seconds wall total, not an FPS
+  benchmark. Native simulation variation across two successive
+  witnesses was observed (479 and 487 finish ticks), so no bitwise
+  replay claim. Host contract preserves original 429/552 tick road/cut
+  traces and new dry/wet support .289/.398 m, speed .700/.480 m/s.
+- Remaining: actual hands-on window feel/performance and native Vulkan
+  integration are independent gates. Next, author a more interesting
+  stepped/bermed terrain course with physical slope consequences and
+  traction/recovery, rather than changing only the appearance.
