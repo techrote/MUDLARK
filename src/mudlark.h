@@ -91,20 +91,60 @@ struct TerrainPatch {
         return material!=PatchMaterial::Off && std::hypot(px-x,pz-z)<=radius;
     }
 };
+inline bool spoil(float x, float z) {
+    const float a = (x+.16f)/2.42f, b = (z-.20f)/1.12f;
+    return a*a+b*b < 1.f && z > -.70f;
+}
+inline bool overburdenRubble(float x,float z){
+    const float road=std::abs(z+1.12f+.09f*std::sin(x*1.35f));
+    return road>.55f&&(z< -1.65f||z>1.78f);
+}
 struct WorkshopRoute {
     std::array<Gate,4> points=gates;
     Gate survey{-.16f,.03f,.4f,marker.name};
     std::array<TerrainPatch,3> patches{{{-1.42f,-1.13f,.55f},{.95f,-.85f,.55f},{1.45f,.95f,.55f}}};
+    float spawnX=start.x,spawnZ=start.z;
+    int spawnFacing=0; // Eight authored headings, 0 = +X, +1 = +45° toward +Z.
+    Vec3 spawnPosition()const{return {spawnX,start.y,spawnZ};}
+    float spawnHeading()const{return spawnFacing*0.7853981633974483f;}
+    bool defaultSpawn()const{return spawnX==start.x&&spawnZ==start.z&&spawnFacing==0;}
+    bool clearSpawn()const{
+        if(!std::isfinite(spawnX)||!std::isfinite(spawnZ)||spawnFacing<0||spawnFacing>7)return false;
+        // Preserve exact old recipe acceptance at the original spawn. All
+        // authored alternatives are conservatively clear for all three rigs,
+        // including the largest held tread footprint and the native terrain.
+        if(defaultSpawn())return true;
+        float c=std::cos(spawnHeading()),s=std::sin(spawnHeading());
+        const float ex=.52f*std::abs(c)+.41f*std::abs(s),ez=.52f*std::abs(s)+.41f*std::abs(c);
+        if(spawnX<minX+ex||spawnX>maxX-ex||spawnZ<minZ+ez||spawnZ>maxZ-ez)return false;
+        // Same authored lattice and material predicates as overburden().
+        // Keep wet and stationary rubble out of the padded starting tread
+        // envelope; no hidden clearance collider or stock deletion.
+        for(int iz=0;iz<82;++iz)for(int ix=0;ix<173;++ix){
+            float x=minX+.10f+ix*.0518f,z=minZ+.09f+iz*.0518f;
+            float dx=x-spawnX,dz=z-spawnZ;
+            if(std::abs(dx*c+dz*s)<=.55f&&std::abs(dz*c-dx*s)<=.44f&&
+               (spoil(x,z)||overburdenRubble(x,z)))return false;
+        }
+        return true;
+    }
+    bool placeSpawn(float x,float z,int facing){
+        auto candidate=*this;candidate.spawnX=x;candidate.spawnZ=z;candidate.spawnFacing=facing;
+        if(!candidate.valid())return false;
+        *this=candidate;return true;
+    }
     Gate& at(unsigned i){return i==4?survey:points.at(i);}
     const Gate& at(unsigned i)const{return i==4?survey:points.at(i);}
     bool valid()const {
+        if(!clearSpawn())return false;
+        const float startMargin=defaultSpawn()?.38f:.62f;
         for(unsigned i=0;i<5;++i) {
             const auto& g=at(i);
             if(!std::isfinite(g.x)||!std::isfinite(g.z)||!std::isfinite(g.radius)||
                g.radius<.25f||g.radius>.95f)return false;
             const float margin=g.radius+.16f;
             if(g.x<minX+margin||g.x>maxX-margin||g.z<minZ+margin||g.z>maxZ-margin)return false;
-            if(std::hypot(g.x-start.x,g.z-start.z)<g.radius+.38f)return false;
+            if(std::hypot(g.x-spawnX,g.z-spawnZ)<g.radius+startMargin)return false;
             for(unsigned j=0;j<i;++j)
                 if(std::hypot(g.x-at(j).x,g.z-at(j).z)<g.radius+at(j).radius+.12f)return false;
         }
@@ -115,7 +155,8 @@ struct WorkshopRoute {
                int(p.material)<0||int(p.material)>2||int(p.shape)<0||int(p.shape)>4)return false;
             const float margin=p.radius+.18f;
             if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
-               std::hypot(p.x-start.x,p.z-start.z)<p.radius+.48f)return false;
+               ((defaultSpawn()||p.material!=PatchMaterial::Off)&&
+               std::hypot(p.x-spawnX,p.z-spawnZ)<p.radius+(defaultSpawn()?.48f:.62f)))return false;
             if(p.material!=PatchMaterial::Off)for(unsigned j=0;j<i;++j){
                 const auto& other=patches[j];
                 if(other.material!=PatchMaterial::Off&&
@@ -161,10 +202,6 @@ inline bool terraceMud(float x,float z) {
     return a*a+b*b<1.f;
 }
 
-inline bool spoil(float x, float z) {
-    const float a = (x+.16f)/2.42f, b = (z-.20f)/1.12f;
-    return a*a+b*b < 1.f && z > -.70f;
-}
 inline bool within(Vec3 p, Gate g) {
     return std::hypot(p.x-g.x, p.z-g.z) <= g.radius;
 }
@@ -404,8 +441,7 @@ inline Scene overburden(const WorkshopRoute* layout=nullptr) {
     for(int iz=0;iz<82;++iz) for(int ix=0;ix<173;++ix) {
         float x=minX+.10f+ix*.0518f, z=minZ+.09f+iz*.0518f;
         bool soft=spoil(x,z);
-        float road=std::abs(z+1.12f+.09f*std::sin(x*1.35f));
-        const bool rubble=road>.55f && (z< -1.65f || z>1.78f);
+        const bool rubble=overburdenRubble(x,z);
         int layers=soft?4+(std::cos(2*x-z)>.4f):rubble?2:1;
         const TerrainPatch* patch=nullptr;
         if(layout&&!rubble)for(const auto& p:layout->patches)if(p.covers(x,z)){patch=&p;break;}

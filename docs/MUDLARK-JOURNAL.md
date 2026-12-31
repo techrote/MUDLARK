@@ -338,3 +338,58 @@ CPU g++ 20 optimized host rules PASS: standard road/cut 429/552 ticks, previous 
 
 - Exact draft #1 head `7cbafec0f7bada83cd020243f7910d070234e20d`, public archive SHA-256 `c4652aba1fd100d5acdc7ca459a7f53b7678760a9a39d8a0eafcfae316f926ef`. Only new source is a bounded offscreen diagnostic `--rear-brake-witness`; production controller, scene, roster, conditions and UI unchanged. DevRig Windows MSVC 19.44 source build reused retained CUDA object `add45037f828be8a69b591a77a6a0a03afa282effe1d5fc4eb75ad3ec78dfe2b` after byte-matching common solver source/headers to prior qualified build. Current native evaluator SHA-256 `d879f703b38fa6af3a9e8d6da813ec684cff542a3478cede6ffa6d85bfff5a86`, CPU executable `542ed91b880d570be6c072d5e76679fdfbb22dd7b52f6d556c3e741783cf8fe2`. Full ordinary CPU suite exit 0, including original road and technical held controls. Shared GPU lease; no foreground interaction.
 - Native four-arm same authored Overburden dry start, Ridge Buggy ordinary Input W for 40 ticks (3.2 m/s all), W/D for 12 ticks with and without H high/low range. All four arms real 12/12 supported rear-sampler ticks. High normal: 0.298085 rad, 3.75 m/s, front/rear phase delta 2.51756 rad. High H: 0.422558 rad (+41.8%), 2.60 m/s, front delta 2.99479, rear exactly zero, active 12/12; actual sorted tread-grain ring/phase readback errors <=3.58e-7 rad and <=1.94e-7 m across all arms. Paired low-range normal/H identical measured yaw 0.257538 rad, speed 2.1248 m/s, front/rear phase delta 2.72667, active zero in both. Subsequent four release ticks resumed rear rolling; reset restored all original indexed particle positions and phases, no bad particles or moved pins in any arm. Native stock moved >3 cm: high normal 59, high H 180, low normal 60 and low H 62; one bounded matched observation only, not deterministic material response or a force measurement. Raw witness SHA-256 `b9df3f80623502ff5ef044dba01a06a9dfb30c262128cf5e597e7e21de0e09b2`; actual native exit 0 qualified=1. Four real GDI renders reviewed show distinct tighter yaw, road disturbance and REAR BRAKE HUD only on active high-range arm. No manual foreground keyboard, airborne/deep wet live arm, actual torque, Vulkan/AMD or frame-rate qualification. Airborne, unsupported, stationary, ordinary brake/reverse, other roster and deep wet negative controls remain CPU-qualified. No binaries/raw captures/private paths committed; next genuinely distinct handling/recovery stage rather than repeating this corner or earlier Bank Survey route.
+
+### 2026-12-31 21:27 UTC — Stage E editable native start pose
+
+- Exact draft #1 parent `62d5c984181b3b4da7432b1484300c122824bd17`,
+  tree `29cde7a77d1ec23d714538ab0fc65a4c035050cf`. New START selection
+  (J/K) places a clear initial position by ordinary paused overhead
+  click; +/- rotate through eight authored headings. The arrow and
+  heading note identify the authored start. No edit while running.
+  Recipe v4 stores x/z/facing, v1–v3 remain readable at the original
+  spawn, undo/redo/save/open retains the complete recipe. Existing
+  original-spawn validation and finite stock are unchanged. Alternate
+  starts use a conservative padded envelope covering all current rigs,
+  the existing native Overburden dry/rubble lattice classification,
+  bounds, active terrain patch and objective exclusions. This is
+  initial placement validation, not a live collision solver or permission
+  to start inside wet stock.
+- Fresh world scene generation now rotates/translates both the actual
+  held tire/pad grain coordinates and corresponding grip poses with the
+  authored heading. Runtime stage uses the same start and both ball
+  sweep endpoints are placed together. R restores the authored start.
+  No change to drive models, scores, old vehicle data, course geometry,
+  native solver or persistent wheeled retry restriction. This does not
+  prove safe relocation of held grips on retained disturbed stock.
+- Cloud GCC C++20 optimized host rules exit 0; Windows MSVC 19.44
+  matched host rules independently exit 0. Exactly 26,683 authored
+  ground grains retain positions/material phase/pins when start changes;
+  216 Ridge Buggy and 120 Marsh Crawler held grains retain identities and
+  match the rigid start transform within 2e-6 m, matching runtime grip
+  poses. v4 save/reopen, v3 original pose, invalid boundary/wet/goal/facing
+  and active-patch overlap refusal, history dirty/undo/redo all passed.
+  On same dry starting native scene records at (-3.55,.85), opposite
+  authored headings and identical 40 ordinary forward control ticks:
+  Ball z=1.647/.053, Buggy 1.943/-.243, Crawler 1.671/.019, x=-3.55
+  for each, zero gates. These are host kinematic traces using generated
+  native start records and production sampler, **not CUDA movement**.
+  Prior 429/552, edited 528/637, Bank Survey 476 CPU and all other host
+  contracts pass. No extra unrelated route runs.
+- DevRig Windows source-matched standalone compiled/linked with
+  retained CUDA engine object `add45037f828be8a69b591a77a6a0a03afa282effe1d5fc4eb75ad3ec78dfe2b`
+  after byte-matching unchanged common solver source and headers.
+  Actual exe SHA256
+  `f7ccbb021b9d29c5516536c5903dbe01bb2a63ff2dc782b124a2e82992332e9f`;
+  host executable `6d656305e63cb9423778f32eb37521ebac46e76cc40b3e0356ad21f852306bf4`;
+  compiler/host receipt `3e0c252fc26dfc0ea5ff1b72b15eb002392d73178c96fcc4ad105a84f8157ca0`.
+  The scoped `--workshop-start-witness` is compiled, but not launched:
+  previous project qualification receipts establish shared GPU lease
+  usage without a surviving exact named lease helper in this turn.
+  Do not guess a different lock or enter the owner's foreground.
+  The witness exercises actual editor methods, save/reopen/history,
+  six matched profile/facing ordinary 32-tick drives, held native grain
+  and pin identities, bad-particle checks, exact reset and private GDI
+  captures. Run it under the established shared lease in an empty
+  disposable working folder, then inspect actual results; no native/GDI,
+  manual keyboard/mouse, performance or alternate backend claim now.
+  Source-only, no merge/release.

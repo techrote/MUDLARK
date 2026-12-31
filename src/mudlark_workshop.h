@@ -25,13 +25,15 @@ inline WorkshopRoute bankSurveySample(){
 inline bool writeWorkshop(std::ostream& stream,const WorkshopRoute& route){
     if(!route.valid())return false;
     std::ostringstream out;out.imbue(std::locale::classic());
-    out<<"MUDLARK_ROUTE_3\n"<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    out<<"MUDLARK_ROUTE_4\n"<<std::setprecision(std::numeric_limits<float>::max_digits10);
     for(unsigned i=0;i<5;++i){const auto& g=route.at(i);out<<g.x<<" "<<g.z<<" "<<g.radius<<"\n";}
     for(const auto& p:route.patches)out<<p.x<<" "<<p.z<<" "<<p.radius<<" "<<int(p.material)<<" "<<p.layers<<" "<<int(p.shape)<<"\n";
+    out<<route.spawnX<<" "<<route.spawnZ<<" "<<route.spawnFacing<<"\n";
     stream<<out.str();return bool(stream);
 }
 // History stores authored recipes only, never live solver state or results.
 inline bool sameWorkshop(const WorkshopRoute& a,const WorkshopRoute& b){
+    if(a.spawnX!=b.spawnX||a.spawnZ!=b.spawnZ||a.spawnFacing!=b.spawnFacing)return false;
     for(unsigned i=0;i<5;++i){
         const auto& x=a.at(i);const auto& y=b.at(i);
         if(x.x!=y.x||x.z!=y.z||x.radius!=y.radius)return false;
@@ -72,19 +74,20 @@ inline bool readWorkshop(std::istream& stream,WorkshopRoute& route){
     if(stream.bad()||!stream.eof())return false;
     std::istringstream in(bytes);in.imbue(std::locale::classic());
     std::string version;
-    if(!(in>>version)||(version!="MUDLARK_ROUTE_1"&&version!="MUDLARK_ROUTE_2"&&version!="MUDLARK_ROUTE_3"))return false;
+    if(!(in>>version)||(version!="MUDLARK_ROUTE_1"&&version!="MUDLARK_ROUTE_2"&&version!="MUDLARK_ROUTE_3"&&version!="MUDLARK_ROUTE_4"))return false;
     WorkshopRoute candidate;
     for(unsigned i=0;i<5;++i){auto& g=candidate.at(i);if(!(in>>g.x>>g.z>>g.radius))return false;}
     if(version!="MUDLARK_ROUTE_1")for(auto& p:candidate.patches){
         int material;
         if(!(in>>p.x>>p.z>>p.radius>>material>>p.layers)||material<0||material>2)return false;
         p.material=static_cast<PatchMaterial>(material);
-        if(version=="MUDLARK_ROUTE_3"){
+        if(version=="MUDLARK_ROUTE_3"||version=="MUDLARK_ROUTE_4"){
             int shape;
             if(!(in>>shape)||shape<0||shape>4)return false;
             p.shape=static_cast<PatchProfile>(shape);
         }
     }
+    if(version=="MUDLARK_ROUTE_4"&&!(in>>candidate.spawnX>>candidate.spawnZ>>candidate.spawnFacing))return false;
     in>>std::ws;
     if(!in.eof()||!candidate.valid())return false;
     route=candidate;return true;

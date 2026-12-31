@@ -105,6 +105,66 @@ int main() try {
     for(int i=0;i<10;++i)wrong.advance({1,0,false},p);
     require(wrong.next==0,"edited finish cannot skip gates");
     printf("workshop native authored scene: %zu stock, %u posts + %u survey pins relocated; no terrain changes\n",nativeCustom.pos.size(),movedPosts,movedSurvey);
+    // Authored alternate start and heading: exact recipe, finite ground stock
+    // untouched, both real held-contact geometries rotate with the chassis.
+    WorkshopRoute spawn;
+    require(spawn.placeSpawn(-3.55f,.85f,6),"clear dry alternate north-facing start");
+    require(spawn.spawnPosition().x==-3.55f&&spawn.spawnPosition().z==.85f&&spawn.spawnFacing==6,"authored pose");
+    const auto savedStart=spawn;
+    require(!spawn.placeSpawn(maxX,0,0)&&!spawn.placeSpawn(0,.20f,0)&&
+            !spawn.placeSpawn(spawn.points[0].x,spawn.points[0].z,0)&&
+            !spawn.placeSpawn(-3.55f,.85f,8)&&!spawn.placeSpawn(NAN,.85f,6)&&sameWorkshop(spawn,savedStart),
+            "reject boundary/wet/goal/invalid facing transactionally");
+    TerrainPatch onStart{spawn.spawnX,spawn.spawnZ,.55f,PatchMaterial::Clay,3};
+    require(!spawn.setPatch(0,onStart)&&sameWorkshop(spawn,savedStart),"active patch cannot overlap authored start");
+    std::stringstream spawnFile;require(writeWorkshop(spawnFile,spawn),"write v4 start");
+    require(spawnFile.str().starts_with("MUDLARK_ROUTE_4\n"),"version 4");
+    WorkshopRoute spawnRead;require(readWorkshop(spawnFile,spawnRead)&&sameWorkshop(spawnRead,spawn),"v4 pose roundtrip");
+    std::istringstream legacyStart("MUDLARK_ROUTE_3\n-2.56 -1.15 .64\n2.59 -.48 .70\n3.50 1 .67\n.41 1.20 .72\n-.16 .03 .4\n-1.42 -1.13 .55 0 3 0\n.95 -.85 .55 0 3 0\n1.45 .95 .55 0 3 0\n");
+    WorkshopRoute older;require(readWorkshop(legacyStart,older)&&older.defaultSpawn(),"v3 original pose compatibility");
+    auto malformedPose=spawnFile.str();malformedPose.replace(malformedPose.rfind('6'),1,"8");
+    std::istringstream malformedStart(malformedPose);require(!readWorkshop(malformedStart,spawnRead)&&sameWorkshop(spawnRead,spawn),"malformed v4 transactional");
+    WorkshopHistory spawnHistory;require(spawnHistory.apply(spawn)&&spawnHistory.dirty(),"start in history");
+    spawnHistory.markSaved();require(spawnHistory.undo()&&spawnHistory.current().defaultSpawn()&&spawnHistory.dirty(),"undo start");
+    require(spawnHistory.redo()&&sameWorkshop(spawnHistory.current(),spawn)&&!spawnHistory.dirty(),"redo start");
+    const auto nativeStartBase=workshopScene(WorkshopRoute{}), nativeStartMoved=workshopScene(spawn);
+    require(nativeStartBase.phase==nativeStartMoved.phase&&nativeStartBase.pos.size()==nativeStartMoved.pos.size(),"start does not modify terrain census");
+    for(size_t i=0;i<nativeStartBase.pos.size();++i){
+        const auto a=nativeStartBase.pos[i],b=nativeStartMoved.pos[i];
+        require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"authored start leaves every ground and pin position unchanged");
+    }
+    for(auto vehicle:{Vehicle::RidgeBuggy,Vehicle::MarshCrawler}){
+        auto baseScene=nativeStartBase,movedScene=nativeStartMoved;
+        addVehicle(baseScene,vehicle,Course::Overburden);addVehicle(movedScene,vehicle,Course::Overburden,&spawn);
+        require(baseScene.phase==movedScene.phase&&baseScene.grips.size()==movedScene.grips.size(),"same held stock/IDs/grips");
+        const float ch=std::cos(spawn.spawnHeading()),sh=std::sin(spawn.spawnHeading());
+        for(size_t i=nativeStartBase.pos.size();i<baseScene.pos.size();++i){
+            const auto a=baseScene.pos[i],b=movedScene.pos[i];const float x=a.x-start.x,z=a.z-start.z;
+            require(std::abs(b.x-(spawn.spawnX+ch*x-sh*z))<2e-6f&&std::abs(b.z-(spawn.spawnZ+sh*x+ch*z))<2e-6f&&a.y==b.y&&a.w==b.w,"actual held tire/pad rigid start transform");
+        }
+        Trial t;t.vehicle=vehicle;t.pos=spawn.spawnPosition();t.heading=spawn.spawnHeading();
+        SimParams params;setVehiclePose(params,t);
+        for(int i=0;i<params.gripCount;++i){
+            const auto a=params.grips[i],b=movedScene.grips[i];
+            require(a.center.x==b.center.x&&a.center.y==b.center.y&&a.center.z==b.center.z&&
+              a.rotation.x==b.rotation.x&&a.rotation.y==b.rotation.y&&a.rotation.z==b.rotation.z&&a.rotation.w==b.rotation.w,"initial runtime grip pose exact");
+        }
+    }
+    std::vector<ParticleSample> startSamples;
+    for(size_t i=0;i<nativeStartMoved.pos.size();++i){const auto a=nativeStartMoved.pos[i];startSamples.push_back({unsigned(i+1),{a.x,a.y,a.z},{0,0,0},a.w,nativeStartMoved.phase[i]&255u,0});}
+    for(auto vehicle:{Vehicle::SurveyBall,Vehicle::RidgeBuggy,Vehicle::MarshCrawler}){
+        for(int facing:{2,6}){
+            WorkshopRoute recipe=spawn;require(recipe.placeSpawn(spawn.spawnX,spawn.spawnZ,facing),"matched opposite heading");
+            Trial t;t.workshop=true;t.route=recipe;t.vehicle=vehicle;t.pos=recipe.spawnPosition();t.heading=recipe.spawnHeading();
+            for(int i=0;i<40;++i){
+                const auto ground=vehicle==Vehicle::MarshCrawler?measureTracks(startSamples,t):profile(vehicle).wheels?measureWheels(startSamples,t):measureGround(startSamples,t.pos,t.heading);
+                t.advance({1,0,false},p,&ground);
+            }
+            require(t.next==0&&t.end==End::Running&&std::abs(t.pos.x-recipe.spawnX)<.05f&&
+              (t.pos.z-recipe.spawnZ)*(facing==2?1.f:-1.f)>.25f,"ordinary drive follows authored heading, no checkpoint award");
+            printf("authored start vehicle %d heading %d: x/z %.3f/%.3f, no gate\n",int(vehicle),facing,t.pos.x,t.pos.z);
+        }
+    }
     // A real authored terrain source (no fabricated ground samples): shallow
     // packed control vs a thicker clay mound on the same haul line.
     WorkshopRoute custom=restored;

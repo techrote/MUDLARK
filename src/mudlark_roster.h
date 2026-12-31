@@ -31,9 +31,11 @@ inline Pose trackPose(const Trial& t,int i){
     return {{t.pos.x+c*x-sn*z,t.pos.y-v.wheelDrop+y+x*std::tan(t.pitch)+z*std::tan(t.roll),t.pos.z+sn*x+c*z},
         quatMultiply(yawQuat(t.heading),rollQuat(-std::atan2(.125f*std::cos(a),-.30f*std::sin(a)))),0};
 }
-inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
+inline void addVehicle(Scene& s,Vehicle vehicle,Course course,const WorkshopRoute* route=nullptr){
     if(!profile(vehicle).wheels)return;
-    Trial t;t.vehicle=vehicle;t.course=course;t.pos=courseStart(course);
+    Trial t;t.vehicle=vehicle;t.course=course;t.pos=route?route->spawnPosition():courseStart(course);t.heading=route?route->spawnHeading():0;
+    const float ch=std::cos(t.heading),sh=std::sin(t.heading);
+    auto heldPosition=[&](Pose p,float x,float y,float z){return Vec4{p.center.x+ch*x-sh*z,p.center.y+y,p.center.z+sh*x+ch*z,tireGrain};};
     const auto v=profile(vehicle);s.matCount=std::max(s.matCount,int(tireMaterial)+1);
     s.matName[tireMaterial]="Held tire tread";
     auto& m=s.mat[tireMaterial];m.friction=.90f;m.rolling=.30f;
@@ -46,7 +48,7 @@ inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
             float a=i%4*1.5707963f-1.5707963f;
             float slope=std::atan2(.125f*std::cos(a),-.30f*std::sin(a));
             for(int x=-2;x<=2;++x)for(int z=-1;z<=1;++z){
-                s.pos.push_back({p.center.x+x*.050f*std::cos(slope),p.center.y+x*.050f*std::sin(slope),p.center.z+z*.065f,tireGrain});
+                s.pos.push_back(heldPosition(p,x*.050f*std::cos(slope),x*.050f*std::sin(slope),z*.065f));
                 s.vel.push_back({0,0,0,0});s.phase.push_back(makePhase(tireMaterial,heldBy(i),uint32_t(i*257+(x+2)*17+z+1)));
             }
         }return;
@@ -59,7 +61,7 @@ inline void addVehicle(Scene& s,Vehicle vehicle,Course course){
         Pose p=tirePose(t,i);s.grips.push_back(p);s.pulls.push_back({{},0});
         for(int band=-1;band<=1;++band)for(int j=0;j<ring;++j){
             const float a=j*(6.2831853f/ring)+band*.11f;
-            s.pos.push_back({p.center.x+r*std::cos(a),p.center.y+r*std::sin(a),p.center.z+band*.044f,tireGrain});
+            s.pos.push_back(heldPosition(p,r*std::cos(a),r*std::sin(a),band*.044f));
             s.vel.push_back({0,0,0,0});
             s.phase.push_back(makePhase(tireMaterial,heldBy(i),uint32_t((i*131+j*37+(band+1)*17)&65535)));
         }

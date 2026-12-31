@@ -117,7 +117,7 @@ struct Run {
     void selectWorkshop(){workshop=true;course=Course::Overburden;rebuild();}
     void rebuild(bool heldBench=false){
         scene=workshop?workshopScene(layout):course==Course::BenchCollapse?benchCollapse(heldBench):course==Course::Frost?frost():course==Course::Terrace?terrace():course==Course::RutAscent?rutAscent():course==Course::SpillApron?spillApron():overburden();
-        addVehicle(scene,vehicle,course);sim.load(scene,true);sim.snapshot(initial,true);reset();
+        addVehicle(scene,vehicle,course,workshop?&layout:nullptr);sim.load(scene,true);sim.snapshot(initial,true);reset();
     }
     void selectVehicle(Vehicle v){vehicle=v;rebuild();}
     GroundFeedback sample() const { auto g=vehicle==Vehicle::MarshCrawler?measureTracks(particles,trial):profile(vehicle).wheels?measureWheels(particles,trial):(course==Course::BenchCollapse||course==Course::Terrace||course==Course::Frost)?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); if(course==Course::SpillApron)measureClearance(g,particles,trial.pos,trial.heading); return g; }
@@ -139,7 +139,7 @@ struct Run {
         ++retries;stage();return true;
     }
     void stage(){
-        newBest=false;trial={};trial.course=course;trial.vehicle=vehicle;trial.pos=courseStart(course);trial.workshop=workshop;trial.goal=workshop?TrialGoal::Race:selectedGoal;trial.retainedTerrain=lap>1||retries>0;trial.route=layout;
+        newBest=false;trial={};trial.course=course;trial.vehicle=vehicle;trial.pos=workshop?layout.spawnPosition():courseStart(course);trial.heading=workshop?layout.spawnHeading():0;trial.workshop=workshop;trial.goal=workshop?TrialGoal::Race:selectedGoal;trial.retainedTerrain=lap>1||retries>0;trial.route=layout;
         params=settings(scene);params.ballFrom=params.ballTo=trial.pos;setVehiclePose(params,trial);ticks=0;paused=true;lowRange=false;effort=0;
         minWet=1;maxWet=0;minBed=1;maxBed=0;minGrade=1;maxGrade=-1;
         sim.snapshot(particles);ground=sample();
@@ -253,6 +253,16 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         }
         b.text(q.x-32,q.y+20,L"PATCH "+std::to_wstring(i+1),color,13,FW_BOLD);
     }
+    if(r.workshop&&r.paused){
+        const auto pos=r.layout.spawnPosition();const float dir=r.layout.spawnHeading(),c=std::cos(dir),s=std::sin(dir);
+        const COLORREF color=selected==8?RGB(255,255,255):RGB(101,230,170);
+        ring({pos.x,pos.z,.43f,"START"},color);
+        const auto center=p(pos.x,.38f,pos.z),tip=p(pos.x+.58f*c,.38f,pos.z+.58f*s);
+        b.line(center,tip,color,3);
+        b.line(tip,p(pos.x+.39f*c-.13f*s,.38f,pos.z+.39f*s+.13f*c),color,3);
+        b.line(tip,p(pos.x+.39f*c+.13f*s,.38f,pos.z+.39f*s-.13f*c),color,3);
+        b.text(center.x-24,center.y+24,L"START",color,13,FW_BOLD);
+    }
     auto mq=p(marker.x,.38f,marker.z);b.text(mq.x-27,mq.y-25,L"SURVEY",RGB(113,192,247),13,FW_BOLD);
     int y=h-137;
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
@@ -260,7 +270,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(!r.workshop)b.text(std::max(w-264,20),11,
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
     b.text(18,42,r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
-    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Z/X Undo/Redo  9 Sample":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size/Facing  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Z/X Undo/Redo  9 Sample":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -275,6 +285,8 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N"};
         workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
     }
+    if(r.workshop&&r.paused&&selected==8)
+        workshopNote=L"START: click clear dry ground; +/- rotate 45 degrees. "+std::to_wstring(r.layout.spawnFacing*45)+L" deg. "+note;
     b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):L"Test drive: ordered gates and optional survey. No built-in record can change."):r.trial.needsSurvey()&&r.trial.next==3?L"Finish locked: return to the blue survey marker, then finish.":r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
     auto name=profile(r.vehicle).name;
     b.text(18,y+87,std::wstring(name,name+strlen(name))+(r.vehicle==Vehicle::MarshCrawler?L" / cycling tread pads / V switches fresh":profile(r.vehicle).wheels?L" / four real kinematic tires / V switches fresh":L" / L retains terrain after finish"),RGB(252,191,100),14,FW_BOLD);
@@ -328,8 +340,16 @@ struct Window{
         if(!history.apply(next)){note=L"Patch unchanged.";return false;}
         restoreRecipe();note=L"Fresh finite stock rebuilt.";return true;
     }
+    bool editSpawn(float x,float z,int facing){
+        if(!run.workshop||!run.paused||selected!=8)return false;
+        auto next=run.layout;
+        if(!next.placeSpawn(x,z,facing)){note=L"Start refused: clear dry footprint, bounds, objectives and active patches.";return false;}
+        if(!history.apply(next)){note=L"Start unchanged.";return false;}
+        restoreRecipe();note=L"Start placed; fresh native vehicle and stock rebuilt.";return true;
+    }
     void edit(float x,float z,float radius){
         if(!run.workshop||!run.paused)return;
+        if(selected==8){editSpawn(x,z,run.layout.spawnFacing);return;}
         if(selected>=5){auto patch=run.layout.patches[selected-5];patch.x=x;patch.z=z;patch.radius=radius;editPatch(patch);return;}
         auto next=run.layout;
         if(!next.place(selected,x,z,radius)){note=L"Placement refused: keep clear of boundaries, start and other objectives.";return;}
@@ -380,7 +400,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(my>87&&my<rc.bottom-137){
                     Projection a{int(rc.right),int(rc.bottom),true,false,{0,0,0}};
                     const float x=(mx-a.w*.5f)/a.scale(),z=(my-a.h*.50f)/a.scale();
-                    const float radius=v->selected<5?v->run.layout.at(v->selected).radius:v->run.layout.patches[v->selected-5].radius;
+                    const float radius=v->selected<5?v->run.layout.at(v->selected).radius:v->selected<8?v->run.layout.patches[v->selected-5].radius:.43f;
                     v->edit(x,z,radius);
                 }
             }return 0;
@@ -390,11 +410,12 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(v->run.workshop&&v->run.paused){
                     if(wp=='9'){v->loadBankSurvey();return 0;}
                     if(wp=='Z'||wp=='X'){v->stepHistory(wp=='X');return 0;}
-                    if(wp=='J'||wp=='K'){v->selected=(v->selected+(wp=='J'?7:1))%8;v->note.clear();return 0;}
+                    if(wp=='J'||wp=='K'){v->selected=(v->selected+(wp=='J'?8:1))%9;v->note.clear();return 0;}
                     if(wp==VK_OEM_PLUS||wp==VK_ADD||wp==VK_OEM_MINUS||wp==VK_SUBTRACT){float d=(wp==VK_OEM_PLUS||wp==VK_ADD)?.05f:-.05f;
-                        if(v->selected<5){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+d);}
+                        if(v->selected==8){const auto& r=v->run.layout;v->editSpawn(r.spawnX,r.spawnZ,(r.spawnFacing+(d>0?1:7))%8);}
+                        else if(v->selected<5){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+d);}
                         else{auto p=v->run.layout.patches[v->selected-5];p.radius+=d;v->editPatch(p);}return 0;}
-                    if(v->selected>=5&&(wp==VK_F6||wp==VK_F7||wp==VK_OEM_4||wp==VK_OEM_6)){
+                    if(v->selected>=5&&v->selected<8&&(wp==VK_F6||wp==VK_F7||wp==VK_OEM_4||wp==VK_OEM_6)){
                         auto p=v->run.layout.patches[v->selected-5];
                         if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%3);
                         else if(wp==VK_F7)p.shape=static_cast<PatchProfile>((int(p.shape)+1)%5);
@@ -649,6 +670,67 @@ int rutScrubWitness(){
     };
     auto control=run(false),scrub=run(true);
     return scrub.contact>20&&scrub.moving>control.moving&&scrub.movedLip>control.movedLip&&scrub.retreat>.15f&&!control.bad&&!scrub.bad?0:79;
+}
+int workshopStartWitness(){
+    if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
+    setFatalQuiet(true);Window w;Bitmap bmp(1280,820);
+    std::ofstream log("mudlark-workshop-start-witness.txt");
+    auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    auto dist=[](Vec3 a,Vec3 b){return std::hypot(a.x-b.x,a.z-b.z)+std::abs(a.y-b.y);};
+    auto equal=[&](const auto& a,const auto& b){
+        if(a.size()!=b.size())return false;
+        for(size_t i=0;i<a.size();++i)if(a[i].id!=b[i].id||a[i].material!=b[i].material||dist(a[i].position,b[i].position)>1e-6f)return false;
+        return true;
+    };
+    w.enterWorkshop();w.selected=8;
+    auto baseline=w.run.initial;
+    require(w.editSpawn(-3.55f,.85f,6)&&w.history.dirty(),"author start");
+    const auto recipe=w.run.layout;require(equal(baseline,w.run.initial),"relocation must not edit ground stock");
+    auto exact=w.run.initial;require(!w.editSpawn(0,.2f,6)&&!w.editSpawn(maxX,0,0)&&sameWorkshop(w.run.layout,recipe)&&equal(exact,w.run.initial),"wet/bounds refuse");
+    w.save();require(!w.history.dirty(),"saved authored start");
+    require(w.editSpawn(recipe.spawnX,recipe.spawnZ,2)&&w.history.dirty(),"rotate start");
+    w.open();require(sameWorkshop(w.run.layout,recipe)&&!w.history.dirty()&&equal(exact,w.run.initial),"exact reopen");
+    w.stepHistory(false);require(w.run.layout.spawnFacing==2&&equal(exact,w.run.initial),"undo open");
+    w.stepHistory(true);require(sameWorkshop(w.run.layout,recipe)&&equal(exact,w.run.initial),"redo open");
+    render(bmp,w.run,true,false,w.selected,w.displayNote());require(bmp.save("workshop-start-editor.bmp"),"editor capture");
+    auto& r=w.run;
+    for(auto vehicle:{Vehicle::SurveyBall,Vehicle::RidgeBuggy,Vehicle::MarshCrawler}){
+        r.selectVehicle(vehicle);
+        for(int facing:{2,6}){
+            if(r.layout.spawnFacing!=facing)require(w.editSpawn(recipe.spawnX,recipe.spawnZ,facing),"opposite start");
+            require(r.vehicle==vehicle&&r.trial.heading==r.layout.spawnHeading()&&dist(r.trial.pos,r.layout.spawnPosition())<1e-6f,"runtime starts at authored pose");
+            const auto startStock=r.initial;
+            require(startStock.size()==r.scene.pos.size(),"native initial sorted count");
+            const size_t groundCount=baseline.size();
+            require(groundCount<=startStock.size(),"ground and held count");
+            unsigned held=0;float initialError=0;
+            for(size_t i=0;i<startStock.size();++i){
+                const auto p=r.scene.pos[i];
+                initialError=std::max(initialError,dist(startStock[i].position,{p.x,p.y,p.z}));
+                if(i<groundCount)require(startStock[i].id==baseline[i].id&&startStock[i].material==baseline[i].material&&dist(startStock[i].position,baseline[i].position)<1e-6f,"start leaves native ground exactly unchanged");
+                else {require(startStock[i].material==tireMaterial,"actual held identity");held++;}
+            }
+            require(initialError<1e-6f&&held==(vehicle==Vehicle::RidgeBuggy?216u:vehicle==Vehicle::MarshCrawler?120u:0u),"actual held start pose/census");
+            r.paused=false;require(!w.editSpawn(recipe.spawnX,recipe.spawnZ,facing==2?6:2),"running edit refused");
+            Input keys;keys.key('W',true);
+            for(int i=0;i<32;++i)r.advance(keys.controls());
+            keys.release();const float dx=r.trial.pos.x-recipe.spawnX,dz=r.trial.pos.z-recipe.spawnZ;
+            require(r.ticks==32&&r.trial.end==End::Running&&r.trial.next==0&&!r.trial.surveyed&&std::abs(dx)<.08f&&dz*(facing==2?1.f:-1.f)>.25f,"actual ordinary signed drive, no checkpoint award");
+            std::vector<ParticleSample> moved,reset;r.sim.snapshot(moved,true);
+            require(moved.size()==startStock.size(),"finite stock");
+            unsigned pinsMoved=0;for(size_t i=0;i<groundCount;++i){
+                require(moved[i].id==startStock[i].id&&moved[i].material==startStock[i].material,"ground identity remains");
+                pinsMoved+=moved[i].material>=2&&dist(moved[i].position,startStock[i].position)>1e-5f;
+            }
+            const auto bad=r.sim.stats().badParticles;require(!pinsMoved&&!bad,"no pins moved or bad particles");
+            if(facing==6){render(bmp,r,false,true);require(bmp.save("workshop-start-drive-"+std::to_string(int(vehicle))+".bmp"),"drive capture");}
+            r.reset();r.sim.snapshot(reset,true);
+            require(r.paused&&!r.ticks&&r.trial.heading==r.layout.spawnHeading()&&dist(r.trial.pos,r.layout.spawnPosition())<1e-6f&&equal(startStock,reset),"exact authored reset");
+            log<<"vehicle "<<int(vehicle)<<" heading "<<facing<<" stock "<<startStock.size()<<" held "<<held
+               <<" initial_error "<<initialError<<" dx "<<dx<<" dz "<<dz<<" pins_moved "<<pinsMoved<<" bad "<<bad<<" exact_reset 1\n";log.flush();
+        }
+    }
+    log<<"qualified=1\n";return 0;
 }
 int workshopHistoryWitness(){
     if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
@@ -1315,6 +1397,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--workshop-start-witness")return workshopStartWitness();
     if(std::wstring(args)==L"--workshop-survey-witness")return workshopSurveyWitness();
     if(std::wstring(args)==L"--workshop-history-witness")return workshopHistoryWitness();
     if(std::wstring(args)==L"--workshop-bank-witness")return workshopBankWitness();
@@ -1338,4 +1421,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}

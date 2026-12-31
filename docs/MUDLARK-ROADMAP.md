@@ -175,3 +175,21 @@ Selectable Race (default) and technical Survey objectives share the ordinary sam
 
 ### 2026-12-31 19:27 — Stage A/B Ridge Buggy arcade corner tool
 H rear-tread brake adds a distinct optional high-range handling choice: supported rear tires hold phase while forward momentum decreases and bounded steering assists the turn. The production sampler checks proximity to actual rear three-ring tread geometry (or the native floor), and movement remains kinematic. Existing roster, courses, survey and persistent terrain semantics unchanged. Source/host exact road sample and positive/negative grip-pose controls passed, no Win32/CUDA claim. The next native offscreen qualification did compare matched normal/H turns and matched low-range normal/H controls with sorted real tread particle phase/position, all passed. Release/reset passed; unsupported and deep-wet remain host-only controls. No force feedback or manual play claim. Next: meaningful alternate course handling or hybrid recovery, not repeated corner trials.
+
+### 2026-12-31 21:27 — Stage E author the initial vehicle pose
+
+Workshop adds START placement and eight heading choices as a single
+undoable native authored recipe edit. Version 4 stores position/facing;
+older recipes retain their exact original spawn. Alternate placement is
+conservatively limited to genuinely clear dry authored stock, conservative
+clearance for all three vehicle envelopes, active-patch and objective
+exclusion. Fresh rebuild/reset translates and rotates the actual held
+tire/pad grains and grip pose together, not only a visual chassis.
+No persistent wheel relocation is enabled. Original courses, terrain
+and scores remain untouched. Linux and Windows CPU source/pose,
+ordinary signed-control and saved/history/refusal tests passed; the
+Windows CUDA-linked standalone and a distinct actual-native start
+witness compiled. Execution awaits the established shared GPU lease;
+no live solver/GDI or human input qualification is claimed here.
+Stage E still needs native authored-start/reset, ordinary interactive
+authoring and a consequential persistent-stock variant where appropriate.
