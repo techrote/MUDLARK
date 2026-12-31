@@ -146,3 +146,8 @@ full high-volume tier or multiple simultaneous events. Next consider a distinct
 native support failure or terrain carried into a later route, with a recovery
 alternative and exact accounting. Do not repeat this pile merely to increase
 its particle count.
+
+
+### 12:27 checkpoint — opt-in route workshop (Stage E initial source)
+
+P workshop has separately editable four-gate layouts and optional survey, bounded geometric validation, versioned route save/reopen and fresh native scene reconstruction with actual relocated pins. Original finite terrain, six built-in courses and their records remain unchanged; workshop test drives are unscored. CPU host rules verified two completed edited routes and exact authored post/terrain census. DevRig GPU was occupied; standalone Windows UI and actual solver-backed workshop qualification are pending. Stage E remains open for editable terrain/material/depth controls, actual native drive and honest persistence semantics.

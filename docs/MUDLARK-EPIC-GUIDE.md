@@ -29,3 +29,5 @@ Stage A in progress. The foundation already delivered Overburden/Terrace/Frost, 
 - Observed performance, if measured (distinguish solver vs draw/readback):
 - What is not verified / failed attempts / decisions:
 - The single next useful dependency or owner question:
+
+Stage E first route-authoring source slice: opt-in unscored P workshop, objective relocation/radius, fixed versioned save/reopen, native authored landmark positions, original stock/courses untouched. CPU rules prove route round-trip and two profile controller completions. Actual Windows native/GDI workshop qualification, live terrain/material authoring and portable evaluator are open. Do not mark Stage E complete yet.

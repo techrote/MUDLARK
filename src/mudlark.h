@@ -57,6 +57,34 @@ constexpr std::array<Gate,4> benchGates{{
 }};
 inline const auto& courseGates(Course c) { return c==Course::BenchCollapse?benchGates:c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
 inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
+// Workshop starts remain Overburden terrain; editable gate/marker layout is separate
+// from the built-in records and from any live native solver state.
+struct WorkshopRoute {
+    std::array<Gate,4> points=gates;
+    Gate survey{-.16f,.03f,.4f,marker.name};
+    Gate& at(unsigned i){return i==4?survey:points.at(i);}
+    const Gate& at(unsigned i)const{return i==4?survey:points.at(i);}
+    bool valid()const {
+        for(unsigned i=0;i<5;++i) {
+            const auto& g=at(i);
+            if(!std::isfinite(g.x)||!std::isfinite(g.z)||!std::isfinite(g.radius)||
+               g.radius<.25f||g.radius>.95f)return false;
+            const float margin=g.radius+.16f;
+            if(g.x<minX+margin||g.x>maxX-margin||g.z<minZ+margin||g.z>maxZ-margin)return false;
+            if(std::hypot(g.x-start.x,g.z-start.z)<g.radius+.38f)return false;
+            for(unsigned j=0;j<i;++j)
+                if(std::hypot(g.x-at(j).x,g.z-at(j).z)<g.radius+at(j).radius+.12f)return false;
+        }
+        return true;
+    }
+    bool place(unsigned i,float x,float z,float r){
+        if(i>4)return false;
+        auto candidate=*this;
+        auto& g=candidate.at(i);g.x=x;g.z=z;g.radius=r;
+        if(!candidate.valid())return false;
+        *this=candidate;return true;
+    }
+};
 inline float frostBed(float x,float z) {
     // Actual pinned downslope support, with a shoulder ridge and smoother runout.
     float high=.32f*std::clamp((2.9f-x)/7.2f,0.f,1.f);
@@ -105,6 +133,10 @@ inline float rutResistance(const GroundFeedback& g, float drive) {
 struct Trial {
     Vec3 pos=start;
     Course course=Course::Overburden;
+    bool workshop=false;
+    WorkshopRoute route;
+    const std::array<Gate,4>& activeGates()const{return workshop?route.points:courseGates(course);}
+    Gate activeMarker()const{return workshop?route.survey:courseMarker(course);}
     Vehicle vehicle=Vehicle::SurveyBall;
     float pitch=0,roll=0,wheelTurn=0,steerAngle=0;
     float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0; bool scrubActive=false;
@@ -239,12 +271,12 @@ struct Trial {
         }
         if(ticks>=60*75) { end=End::Timeout; return; }
         if(std::abs(velocity)<.04f) return;
-        if(within(pos,courseMarker(course))) surveyed=true;
+        if(within(pos,activeMarker())) surveyed=true;
         // The elevated checkpoint is valid only on sampled native terrain.
         // No scripted collapse timer, hidden floor, or completion by passing beneath it.
         const bool supported = course!=Course::BenchCollapse||next!=0||
             (feedback&&feedback->samples>=8&&feedback->surface>=.21f&&pos.y>=.43f);
-        if(supported&&within(pos,courseGates(course)[next])) {
+        if(supported&&within(pos,activeGates()[next])) {
             splits[next]=ticks;
             ++next;
             if(next==int(gates.size())) end=End::Complete;
@@ -261,7 +293,7 @@ struct CourseRecords {
         return best.at(static_cast<size_t>(c)).at(static_cast<size_t>(v));
     }
     bool finish(const Trial& t) {
-        if(t.end!=End::Complete || t.next!=int(gates.size()) || t.ticks<=0 ||
+        if(t.workshop || t.end!=End::Complete || t.next!=int(gates.size()) || t.ticks<=0 ||
            t.splits.back()!=t.ticks)return false;
         int prior=0;
         for(int split:t.splits){if(split<=prior)return false;prior=split;}
@@ -310,6 +342,29 @@ inline Scene overburden() {
     for(int i=0;i<30;++i) {
         float a=i*(6.2831853f/30);
         add(marker.x+.50f*std::cos(a),.065f,marker.z+.50f*std::sin(a),grain,5,true);
+    }
+    return s;
+}
+
+// Native physical landmarks follow edited objectives without changing the actual
+// finite terrain census, material IDs, pins, or seed. All rounds start fresh.
+inline Scene workshopScene(const WorkshopRoute& route) {
+    Scene s=overburden();
+    for(size_t i=0;i<s.pos.size();++i){
+        auto& p=s.pos[i]; const auto mat=s.phase[i]&255u;
+        if(mat==3||mat==4) {
+            for(size_t j=0;j<gates.size();++j){
+                const auto& old=gates[j];const auto& target=route.points[j];
+                if(std::abs(p.x-old.x)<.001f){
+                    p.x=target.x;p.z=target.z+std::copysign(target.radius+.08f,p.z-old.z);
+                    break;
+                }
+            }
+        }else if(mat==5){
+            const float scale=(route.survey.radius+.10f)/.50f;
+            p.x=route.survey.x+(p.x-marker.x)*scale;
+            p.z=route.survey.z+(p.z-marker.z)*scale;
+        }
     }
     return s;
 }

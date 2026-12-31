@@ -1,5 +1,6 @@
 #include "drive.h"
 #include "mudlark_roster.h"
+#include "mudlark_workshop.h"
 #include <cstdio>
 #include <stdexcept>
 static void require(bool p,const char* what){if(!p) throw std::runtime_error(what);}
@@ -49,6 +50,61 @@ int main() try {
     bank.wetFraction=0;
     high={};low={};for(int i=0;i<60;++i){high.advance({1,0,false,false},p,&bank);low.advance({1,0,false,true},p,&bank);}
     require(high.velocity>low.velocity+1.f&&rutResistance(bank,1)==0,"dry speed tradeoff");
+    // Workshop only: author a genuinely different, complete route; neither
+    // editing nor test runs can write ranked/built-in session records.
+    WorkshopRoute workshop;
+    require(workshop.valid(),"default workshop valid");
+    require(workshop.place(0,-2.64f,-1.08f,.59f)&&workshop.place(1,2.22f,-.71f,.63f),"move two objectives");
+    require(workshop.place(4,-.18f,-.09f,.36f),"move optional survey");
+    auto layout=workshop;
+    require(!workshop.place(2,maxX,0,.67f)&&!workshop.place(2,layout.points[0].x,layout.points[0].z,.6f)&&!workshop.place(2,start.x,start.z,.6f)&&!workshop.place(4,0,0,std::numeric_limits<float>::quiet_NaN()),"reject invalid authoring");
+    require(workshop.points[2].x==layout.points[2].x&&workshop.survey.x==layout.survey.x,"invalid placement is transactional");
+    std::stringstream file;
+    require(writeWorkshop(file,workshop),"serialize edited workshop");
+    const auto serialized=file.str();
+    WorkshopRoute restored;
+    require(readWorkshop(file,restored),"reopen authored workshop");
+    for(unsigned i=0;i<5;++i){
+        require(restored.at(i).x==layout.at(i).x&&restored.at(i).z==layout.at(i).z&&restored.at(i).radius==layout.at(i).radius,"exact route round-trip");
+        require(std::string(restored.at(i).name)==layout.at(i).name,"fixed objective identity");
+    }
+    for(const std::string& bad:{std::string("MUDLARK_ROUTE_2\n"),serialized.substr(0,30),serialized+"extra",std::string(1025,'x'),std::string("MUDLARK_ROUTE_1\n0 0 nan\n")}) {
+        std::istringstream invalid(bad);require(!readWorkshop(invalid,restored),"reject corrupt file");
+        require(restored.points[0].x==layout.points[0].x,"invalid open retains previous layout");
+    }
+    const auto nativeOld=overburden(),nativeCustom=workshopScene(restored);
+    require(nativeOld.pos.size()==nativeCustom.pos.size()&&nativeOld.phase==nativeCustom.phase,"native census and pins unchanged");
+    unsigned movedPosts=0,movedGround=0,movedSurvey=0;
+    for(size_t i=0;i<nativeOld.pos.size();++i){
+        const auto a=nativeOld.pos[i],b=nativeCustom.pos[i];const auto mat=nativeOld.phase[i]&255u;
+        if(a.x==b.x&&a.y==b.y&&a.z==b.z)continue;
+        if(mat<3)++movedGround;else if(mat==5)++movedSurvey;else ++movedPosts;
+    }
+    require(movedGround==0&&movedPosts==48&&movedSurvey==30,"actual authored post and survey locations, finite stock unchanged");
+    CourseRecords assay;
+    for(auto vehicle:{Vehicle::SurveyBall,Vehicle::MarshCrawler}){
+        Trial routeRun;routeRun.workshop=true;routeRun.route=restored;routeRun.vehicle=vehicle;
+        evidence::Drive drive(true);
+        drive.route={restored.points[0],restored.survey,restored.points[1],restored.points[2],restored.points[3]};
+        while(routeRun.end==End::Running){
+            auto c=drive.input(routeRun);
+            if(vehicle==Vehicle::MarshCrawler){
+                const auto g=drive.route[drive.target];
+                const float e=std::remainder(std::atan2(g.z-routeRun.pos.z,g.x-routeRun.pos.x)-routeRun.heading,6.2831853f);
+                c.brake=false; c.drive=std::abs(e)>.38f?0.f:.72f;
+                c.steer=std::clamp(2.4f*e,-1.f,1.f);
+            }
+            routeRun.advance(c,p);
+        }
+        printf("edited workshop vehicle %d: %d ticks, %d gates, survey %d\n",int(vehicle),routeRun.ticks,routeRun.next,routeRun.surveyed);
+        require(routeRun.end==End::Complete&&routeRun.next==4&&routeRun.surveyed,"complete edited workshop via ordinary host controls");
+        require(!assay.finish(routeRun)&&assay.time(Course::Overburden,vehicle)==0,"workshop never changes built-in records");
+    }
+    Trial wrong;wrong.workshop=true;wrong.route=restored;
+    wrong.pos={restored.points[3].x,.29f,restored.points[3].z};
+    for(int i=0;i<10;++i)wrong.advance({1,0,false},p);
+    require(wrong.next==0,"edited finish cannot skip gates");
+    printf("workshop native authored scene: %zu stock, %u posts + %u survey pins relocated; no terrain changes\n",nativeCustom.pos.size(),movedPosts,movedSurvey);
     const Scene stepped=terrace();
     require(stepped.pos.size()>20000&&std::abs(terraceBed(0,-1.25f)-terraceBed(-4.05f,-1.25f))>.15f,"native raised terrace geometry");
     Trial uphill,downhill;uphill.course=downhill.course=Course::Terrace;
