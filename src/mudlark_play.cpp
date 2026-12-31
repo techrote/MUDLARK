@@ -1128,6 +1128,49 @@ int crawlerWitness(){
     log<<"fresh="<<fresh<<" particles="<<moved.size()<<" pivot="<<pivot<<" drift="<<drift<<" opposing="<<left<<","<<right<<" buggy_pivot="<<buggyPivot<<" distance="<<distance<<" speed="<<v<<" wet="<<wet<<" displaced="<<displaced<<" pins="<<pins<<" bad="<<bad<<" pose_error="<<poseError<<" reset_mismatch="<<mismatch<<" legacy="<<legacy<<" ticks="<<elapsed<<std::endl;
     return fresh&&pivot>.5f&&drift<.01f&&left>.2f&&right<-.2f&&std::abs(buggyPivot)<.01f&&distance>1&&displaced>50&&!pins&&!bad&&poseError<.003f&&!mismatch&&legacy?0:77;
 }
+int rearBrakeWitness(){
+    setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-rear-brake-witness.txt");
+    struct Result { float yaw=0,speed=0,initialSpeed=0,phaseError=0,gripError=0,frontDelta=0,rearDelta=0; unsigned active=0,supported=0,bad=0,stockMoved=0,pinsMoved=0; bool release=false,reset=false; };
+    auto arm=[&](bool brake,bool low,const char* name){
+        r.select(Course::Overburden);r.selectVehicle(Vehicle::RidgeBuggy);r.paused=false;
+        Input keys;keys.key('W',true);
+        for(int i=0;i<40;++i)r.advance(keys.controls());
+        const auto initial=r.trial;const auto stock=r.initial.size()-216;
+        const auto before=r.sim.stats().badParticles;std::vector<ParticleSample> a,b;
+        r.sim.snapshot(a,true);r.lowRange=low;
+        keys.key('D',true);keys.key('H',brake);Result result;result.initialSpeed=initial.velocity;
+        for(int i=0;i<12;++i){r.advance(keys.controls());result.active+=r.trial.handbrakeActive;
+            result.supported+=r.ground.rearTreadSample&&r.ground.rearTreadContact>=.5f&&r.ground.samples>=8&&r.ground.support>=.5f&&r.ground.wetFraction<.80f;}
+        result.yaw=std::remainder(r.trial.heading-initial.heading,6.2831853f);result.speed=r.trial.velocity;
+        result.frontDelta=std::abs(std::remainder(r.trial.wheelTurn-initial.wheelTurn,6.2831853f));
+        result.rearDelta=std::abs(std::remainder(r.trial.rearWheelTurn-initial.rearWheelTurn,6.2831853f));
+        r.sim.snapshot(b,true);result.bad=before+r.sim.stats().badParticles;
+        for(int i=0;i<4;++i){const auto q=tirePose(r.trial,i);const auto& sample=b[stock+i*54+18];
+            if(sample.material!=tireMaterial||sample.id!=a[stock+i*54+18].id)throw std::runtime_error("rear tread identity changed");
+            const float h=r.trial.heading+(i<2?r.trial.steerAngle:0.f);
+            const float x=(sample.position.x-q.center.x)*std::cos(h)+(sample.position.z-q.center.z)*std::sin(h);
+            const float y=sample.position.y-q.center.y;
+            const float phase=i<2?r.trial.wheelTurn:r.trial.rearWheelTurn;
+            result.phaseError=std::max(result.phaseError,std::abs(std::remainder(std::atan2(y,x)+phase,6.2831853f)));
+            const float ring=profile(r.vehicle).wheelRadius-tireGrain;
+            result.gripError=std::max(result.gripError,std::abs(std::hypot(x,y)-ring));}
+        for(size_t i=0;i<stock;++i){if(a[i].id!=b[i].id)throw std::runtime_error("stock identity changed");
+            const auto x=a[i].position,y=b[i].position;const float d=std::hypot(x.x-y.x,x.z-y.z)+std::abs(x.y-y.y);
+            if(b[i].material<=1&&d>.03f)++result.stockMoved;else if(b[i].material>=2&&d>1e-5f)++result.pinsMoved;}
+        render(bmp,r,false,true);if(!bmp.save(std::string(name)+".bmp"))throw std::runtime_error("rear brake capture");
+        keys.key('H',false);keys.key('D',false);float phase=r.trial.rearWheelTurn;
+        for(int i=0;i<4;++i)r.advance(keys.controls());
+        result.release=!r.trial.handbrakeActive&&r.trial.rearWheelTurn!=phase;
+        r.reset();r.sim.snapshot(b,true);result.reset=b.size()==r.initial.size()&&r.trial.rearWheelTurn==0&&r.trial.wheelTurn==0&&!r.trial.handbrakeActive&&!r.ticks&&r.paused;
+        for(size_t i=0;i<b.size()&&result.reset;++i){const auto x=b[i].position,y=r.initial[i].position;result.reset=b[i].id==r.initial[i].id&&std::hypot(x.x-y.x,x.z-y.z)+std::abs(x.y-y.y)<1e-6f;}
+        log<<name<<" initialSpeed="<<result.initialSpeed<<" yaw="<<result.yaw<<" speed="<<result.speed<<" supported="<<result.supported<<" active="<<result.active<<" frontDelta="<<result.frontDelta<<" rearDelta="<<result.rearDelta<<" phaseError="<<result.phaseError<<" gripError="<<result.gripError<<" stockMoved="<<result.stockMoved<<" pinsMoved="<<result.pinsMoved<<" bad="<<result.bad<<" release="<<result.release<<" reset="<<result.reset<<"\n";log.flush();
+        return result;
+    };
+    const auto rolling=arm(false,false,"rear-rolling"),held=arm(true,false,"rear-held"),lowRolling=arm(false,true,"rear-low-rolling"),lowHeld=arm(true,true,"rear-low-request");
+    auto healthy=[](const Result& a){return a.initialSpeed>.65f&&a.phaseError<.25f&&a.gripError<.02f&&a.frontDelta>.05f&&!a.pinsMoved&&!a.bad&&a.release&&a.reset;};
+    const bool ok=healthy(rolling)&&healthy(held)&&healthy(lowRolling)&&healthy(lowHeld)&&rolling.active==0&&held.active==12&&held.supported==12&&held.rearDelta<1e-5f&&held.speed<rolling.speed&&held.yaw>rolling.yaw+.015f&&rolling.rearDelta>.05f&&lowRolling.active==0&&lowHeld.active==0&&lowHeld.rearDelta>.05f&&std::abs(lowHeld.yaw-lowRolling.yaw)<.08f&&std::abs(lowHeld.speed-lowRolling.speed)<.30f;
+    log<<"qualified="<<ok<<"\n";return ok?0:125;
+}
 int rosterWitness(){
     setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-roster-witness.txt");
     auto capture=[&](const char* name){render(bmp,r,false,true);if(!bmp.save(name))throw std::runtime_error("roster capture");};
@@ -1283,6 +1326,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     if(std::wstring(args)==L"--rut-witness")return rutScrubWitness();
     if(std::wstring(args)==L"--side-witness")return sideLoadWitness();
     if(std::wstring(args)==L"--crawler-witness")return crawlerWitness();
+    if(std::wstring(args)==L"--rear-brake-witness")return rearBrakeWitness();
     if(std::wstring(args)==L"--roster-witness")return rosterWitness();
     if(std::wstring(args)==L"--range-witness")return rangeWitness();
     if(std::wstring(args)==L"--witness")return witness();
@@ -1294,4 +1338,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
