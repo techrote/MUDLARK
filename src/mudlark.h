@@ -22,6 +22,8 @@ constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
 enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron, BenchCollapse };
 enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
+// Race remains the default; Survey is an opt-in technical trial.
+enum class TrialGoal { Race, Survey };
 inline constexpr Vehicle nextVehicle(Vehicle v){return v==Vehicle::SurveyBall?Vehicle::RidgeBuggy:v==Vehicle::RidgeBuggy?Vehicle::MarshCrawler:Vehicle::SurveyBall;}
 struct DriveProfile {
     const char* name;
@@ -185,7 +187,14 @@ struct Trial {
     Vec3 pos=start;
     Course course=Course::Overburden;
     bool workshop=false;
+    TrialGoal goal=TrialGoal::Race;
+    bool retainedTerrain=false;
     WorkshopRoute route;
+    bool needsSurvey()const{return !workshop&&goal==TrialGoal::Survey&&!surveyed;}
+    bool chooseGoal(TrialGoal nextGoal){
+        if(workshop||ticks!=0||end!=End::Running||nextGoal==goal)return false;
+        goal=nextGoal;return true;
+    }
     const std::array<Gate,4>& activeGates()const{return workshop?route.points:courseGates(course);}
     Gate activeMarker()const{return workshop?route.survey:courseMarker(course);}
     Vehicle vehicle=Vehicle::SurveyBall;
@@ -327,7 +336,10 @@ struct Trial {
         // No scripted collapse timer, hidden floor, or completion by passing beneath it.
         const bool supported = course!=Course::BenchCollapse||next!=0||
             (feedback&&feedback->samples>=8&&feedback->surface>=.21f&&pos.y>=.43f);
-        if(supported&&within(pos,activeGates()[next])) {
+        // A technical survey trial requires actually visiting its existing marker.
+        // Reaching FINISH early leaves the trial running; the player can turn back.
+        const bool goalReady=next!=int(gates.size())-1||!needsSurvey();
+        if(goalReady&&supported&&within(pos,activeGates()[next])) {
             splits[next]=ticks;
             ++next;
             if(next==int(gates.size())) end=End::Complete;
@@ -335,20 +347,22 @@ struct Trial {
     }
 };
 
-// Session-only results are keyed by actual authored course and vehicle.
-// Only a fully ordered, positive-time four-gate completion can set a record.
-// Retry, fresh reset and profile switches retain results but never mint one.
+// Session results are keyed by authored course, vehicle, objective and
+// fresh/retained terrain. A disturbed retry or re-lap cannot improve a
+// fresh-start record. Retained stock itself varies; this is a casual best,
+// not deterministic replay or an equivalently conditioned competition.
 struct CourseRecords {
-    std::array<std::array<int,3>,6> best{};
-    int time(Course c, Vehicle v) const {
-        return best.at(static_cast<size_t>(c)).at(static_cast<size_t>(v));
+    std::array<std::array<std::array<std::array<int,2>,2>,3>,6> best{};
+    int time(Course c, Vehicle v,TrialGoal g=TrialGoal::Race,bool retained=false) const {
+        return best.at(static_cast<size_t>(c)).at(static_cast<size_t>(v)).at(static_cast<size_t>(g)).at(retained);
     }
     bool finish(const Trial& t) {
-        if(t.workshop || t.end!=End::Complete || t.next!=int(gates.size()) || t.ticks<=0 ||
+        if(t.workshop || t.needsSurvey() || t.end!=End::Complete || t.next!=int(gates.size()) || t.ticks<=0 ||
            t.splits.back()!=t.ticks)return false;
         int prior=0;
         for(int split:t.splits){if(split<=prior)return false;prior=split;}
-        auto& b=best.at(static_cast<size_t>(t.course)).at(static_cast<size_t>(t.vehicle));
+        auto& b=best.at(static_cast<size_t>(t.course)).at(static_cast<size_t>(t.vehicle))
+            .at(static_cast<size_t>(t.goal)).at(t.retainedTerrain);
         if(b!=0&&b<=t.ticks)return false;
         b=t.ticks;return true;
     }

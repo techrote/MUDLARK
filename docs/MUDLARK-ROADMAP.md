@@ -167,3 +167,7 @@ DevRig SM75 passed the targeted graded clay bank encounter and exact reset for S
 ### 16:27 checkpoint - Stage E native recipe recovery ergonomics
 
 Workshop now supports Z/X bounded authored undo/redo, dirty-vs-baseline state, and undo of loading a different saved recipe. Invalid/no-op edits preserve redo; deliberate branch edits replace it; built-in trial and vehicle controls stay separate. Native DevRig editor-method witness verified actual particle positions/material/IDs through undo/redo/save/open and selected crawler profile; host tests verify history capacity and invalid/no-op behavior. No live snapshots or scores are included. Stage E remains open for full edited-course native traversal and ordinary foreground authoring when available.
+
+
+### 2026-12-31 18:27 — Stage D/E goal separation
+Selectable Race (default) and technical Survey objectives share the ordinary same controller, native scene and gates; Survey refuses FINISH until the actual marker is visited. Record history distinguishes course, profile, objective and fresh/retained terrain, so disturbed retries and re-laps cannot replace fresh bests. Full positive and missed-marker/recovery host controller test passed; actual Windows/CUDA technical play remains pending. This is a concrete objective mode and correction to record semantics, not another course or replay/simulation claim.

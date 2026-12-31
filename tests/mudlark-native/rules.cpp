@@ -321,6 +321,39 @@ int main() try {
     auto faster=finish;faster.ticks=380;faster.splits[3]=380;
     require(records.finish(faster)&&records.time(finish.course,finish.vehicle)==380,"faster finish improves record");
     require(records.time(Course::Terrace,finish.vehicle)==0&&records.time(finish.course,Vehicle::RidgeBuggy)==0,"records isolated by course and vehicle");
+    // The technical goal is an ordinary opt-in drive, not a score multiplier.
+    // Follow the established fast road through its real finish; it must fail
+    // only in Survey mode, then permit physical return to the marker.
+    Trial race,survey;
+    require(survey.chooseGoal(TrialGoal::Survey)&&survey.needsSurvey(),"select technical goal before start");
+    evidence::Drive roadPilot(false);
+    while(race.end==End::Running){
+        auto c=roadPilot.input(race);
+        race.advance(c,p); survey.advance(c,p);
+        require(race.pos.x==survey.pos.x&&race.pos.z==survey.pos.z&&race.velocity==survey.velocity,"goal cannot alter handling");
+    }
+    require(race.end==End::Complete&&race.ticks==429&&!race.surveyed,"optional survey keeps ordinary race unchanged");
+    require(survey.end==End::Running&&survey.next==3&&!survey.surveyed&&survey.needsSurvey(),"fast road fails technical finish");
+    require(!survey.chooseGoal(TrialGoal::Race),"cannot change goal during attempt");
+    evidence::Drive returnPilot(true);returnPilot.route={marker,gates.back()};
+    while(survey.end==End::Running)survey.advance(returnPilot.input(survey),p);
+    require(survey.end==End::Complete&&survey.next==4&&survey.surveyed&&survey.ticks>race.ticks,"actual drive back to marker then finish");
+    Trial directSurvey;
+    require(directSurvey.chooseGoal(TrialGoal::Survey),"select direct survey alternate");
+    evidence::Drive surveyPilot(true);
+    while(directSurvey.end==End::Running)directSurvey.advance(surveyPilot.input(directSurvey),p);
+    require(directSurvey.end==End::Complete&&directSurvey.ticks==552&&directSurvey.surveyed,"direct survey line remains valid under mandatory goal");
+    CourseRecords goalRecords;
+    require(goalRecords.finish(race)&&goalRecords.finish(survey),"both actual goal completions set separate bests");
+    require(goalRecords.time(race.course,race.vehicle)==race.ticks&&goalRecords.time(survey.course,survey.vehicle,TrialGoal::Survey)==survey.ticks,"goal-keyed bests");
+    auto retained=race;retained.retainedTerrain=true;retained.ticks-=10;retained.splits.back()=retained.ticks;
+    require(goalRecords.finish(retained)&&goalRecords.time(race.course,race.vehicle)==race.ticks&&goalRecords.time(race.course,race.vehicle,TrialGoal::Race,true)==retained.ticks,"retained retry or lap cannot affect fresh record");
+    auto forged=survey;forged.surveyed=false;
+    require(!goalRecords.finish(forged),"reject unsurveyed technical completion");
+    Trial workshopGoal;workshopGoal.workshop=true;
+    require(!workshopGoal.chooseGoal(TrialGoal::Survey),"workshop stays unscored optional");
+    require(goalRecords.time(survey.course,survey.vehicle,TrialGoal::Survey,true)==0,"survey retained best independent");
+    printf("fresh race %d ticks; technical road refused then marker+finish %d ticks; retained best %d ticks\n",race.ticks,survey.ticks,retained.ticks);
     const auto bankSample=bankSurveySample();
     require(bankSample.valid()&&bankSample.points[1].x==2.33f&&bankSample.survey.x==-1.22f&&bankSample.patches[0].shape==PatchProfile::RiseEast,"playable Bank Survey template");
     const auto sampleScene=workshopScene(bankSample);
