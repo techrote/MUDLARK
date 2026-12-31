@@ -173,3 +173,10 @@ reverse travel, native bad-particle count and full reset census. Actual GDI
 start, settled, direct, control and bypass captures are written locally.
 The bypass uses ordinary skid-drive inputs; this witness qualifies the first
 gate and recovery, not a complete human playthrough or display FPS.
+
+
+### Bench Collapse (sixth standalone trial; whole-course recovery)
+
+Press **6**, Enter. The loose lane settles below the elevated first checkpoint. The HUD shows the live support requirement (at least eight samples, bed >= 21 cm, centre >= 43 cm) and indicates whether the requirement is met or a shoulder is needed. Reverse and turn onto the raised supported shoulder, then drive through haul, turn and finish. **T** becomes available on Boundary or Timeout only for the Survey Ball: it stages the original start with the current terrain, clears the attempt's gate/timer state and increments Retry. **R** restores native stock and clears the retry count. **L** retains its completed-lap-only meaning. Grip relocation for the Ridge Buggy/Crawler is deliberately still unsupported.
+
+Run the normal native standalone with `--bench-recovery-witness` from a private writable folder for a real first-gate miss, reverse, supported bypass and full ordered trial, followed by a separate driven boundary and preserved-stock retry. It emits GDI captures and a text receipt. No foreground human or full alternate vehicle qualification is claimed.
