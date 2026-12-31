@@ -101,7 +101,7 @@ struct Run {
     GroundFeedback ground{};
     bool paused=true, feedback=true, slopeInfluence=true, lowRange=false, rimInfluence=true, sideInfluence=true;
     float effort=0; bool scrubSpin=true, clearanceInfluence=true;
-    unsigned ticks=0, lap=1, previousTicks=0;
+    unsigned ticks=0, lap=1, previousTicks=0, retries=0;
     float minWet=1,maxWet=0,minBed=1,maxBed=0,minGrade=1,maxGrade=-1;
     Run(){select(Course::Overburden);}
     void select(Course c,bool heldBench=false){
@@ -111,7 +111,7 @@ struct Run {
     void selectVehicle(Vehicle v){vehicle=v;select(course);}
     GroundFeedback sample() const { auto g=vehicle==Vehicle::MarshCrawler?measureTracks(particles,trial):profile(vehicle).wheels?measureWheels(particles,trial):(course==Course::BenchCollapse||course==Course::Terrace||course==Course::Frost)?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); if(course==Course::SpillApron)measureClearance(g,particles,trial.pos,trial.heading); return g; }
     void reset(){
-        sim.reset();lap=1;previousTicks=0;stage();
+        sim.reset();lap=1;previousTicks=0;retries=0;stage();
     }
     // A completed lap may be staged again without touching the finite native stock.
     // Both sweep endpoints move together: no invisible bulldozer sweep across the map.
@@ -120,6 +120,12 @@ struct Run {
         // Until a no-sweep relocation is proven, persist ground only in the original mode.
         if(trial.end!=End::Complete || profile(vehicle).wheels)return false;
         previousTicks=ticks;++lap;stage();return true;
+    }
+    // A failed survey-ball attempt may restart using the exact disturbed terrain.
+    // Tire relocation remains unsupported until no-sweep staging is proven.
+    bool retry(){
+        if((trial.end!=End::Boundary&&trial.end!=End::Timeout)||profile(vehicle).wheels)return false;
+        ++retries;stage();return true;
     }
     void stage(){
         trial={};trial.course=course;trial.vehicle=vehicle;trial.pos=courseStart(course);
@@ -215,22 +221,22 @@ void render(Bitmap& b,const Run& r,bool top,bool close){
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
     b.text(18,10,r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     b.text(18,42,L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub (crawler)   Tab Overhead   C Close",RGB(165,190,190),15);
-    b.text(18,62,L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Reset   Esc",RGB(165,190,190),15);
+    b.text(18,62,L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   Esc",RGB(165,190,190),15);
     b.fill(0,y,w,114,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
-    std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?L"OUT OF BOUNDS":
-        e==End::Timeout?L"TRIAL EXPIRED":r.paused?(r.lap>1?L"RUTS RETAINED / ENTER":L"READY / ENTER"):L"RUNNING";
+    std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
+        e==End::Timeout?(profile(r.vehicle).wheels?L"TRIAL EXPIRED / R FRESH":L"TRIAL EXPIRED / T RETRY"):r.paused?(r.lap>1?L"RUTS RETAINED / ENTER":L"READY / ENTER"):L"RUNNING";
     COLORREF c=e==End::Complete?RGB(101,230,170):e!=End::Running?RGB(250,108,91):RGB(240,194,100);
     b.text(18,y+9,status,c,20,FW_BOLD);
     const auto& gs=courseGates(r.course); std::wstring next=e==End::Running?std::wstring(gs[r.trial.next].name,gs[r.trial.next].name+strlen(gs[r.trial.next].name)):L"---";
-    b.text(18,y+38,L"Gates "+std::to_wstring(r.trial.next)+L"/4   Next "+next+L"    Survey "+(r.trial.surveyed?L"FOUND":L"optional")+L"    Lap "+std::to_wstring(r.lap)+L"  "+decimal(r.trial.ticks*stepTime)+L" s",RGB(207,220,220),16);
-    b.text(18,y+65,r.course==Course::BenchCollapse?L"High checkpoint requires live support. Use the raised side shoulder after collapse.":r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
+    b.text(18,y+38,L"Gates "+std::to_wstring(r.trial.next)+L"/4   Next "+next+L"    Survey "+(r.trial.surveyed?L"FOUND":L"optional")+L"    Lap "+std::to_wstring(r.lap)+L"  "+decimal(r.trial.ticks*stepTime)+L" s   Retry "+std::to_wstring(r.retries),RGB(207,220,220),16);
+    b.text(18,y+65,r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
     auto name=profile(r.vehicle).name;
     b.text(18,y+87,std::wstring(name,name+strlen(name))+(r.vehicle==Vehicle::MarshCrawler?L" / cycling tread pads / V switches fresh":profile(r.vehicle).wheels?L" / four real kinematic tires / V switches fresh":L" / L retains terrain after finish"),RGB(252,191,100),14,FW_BOLD);
     int bx=std::max(w-264,20);b.text(bx,y+10,L"SPEED "+decimal(std::abs(r.trial.velocity),2)+L" m/s",RGB(180,223,223),16,FW_BOLD);
     b.text(bx,y+37,(r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
     b.text(bx,y+84,(r.trial.scrubActive?L"SCRUB  ":r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
-    if(r.course==Course::SpillApron)b.text(bx,y+63,L"Spoil F "+decimal(r.ground.frontObstruction*100,0)+L"% / R "+decimal(r.ground.rearObstruction*100,0)+L"%",RGB(176,201,204),13);else if(r.vehicle==Vehicle::MarshCrawler)b.text(bx,y+63,L"Clay/Pad L "+decimal(r.ground.leftWet*100,0)+L"%/"+decimal(r.ground.leftContact*4,0)+L" R "+decimal(r.ground.rightWet*100,0)+L"%/"+decimal(r.ground.rightContact*4,0),RGB(176,201,204),13); else if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
+    if(r.course==Course::BenchCollapse)b.text(bx,y+63,r.trial.next?L"HIGH BENCH CLEARED":(r.ground.samples>=8&&r.ground.surface>=.21f&&r.trial.pos.y>=.43f?L"SUPPORT OK":L"LOW SUPPORT / SHOULDER"),r.trial.next?RGB(101,230,170):RGB(250,194,100),13,FW_BOLD);else if(r.course==Course::SpillApron)b.text(bx,y+63,L"Spoil F "+decimal(r.ground.frontObstruction*100,0)+L"% / R "+decimal(r.ground.rearObstruction*100,0)+L"%",RGB(176,201,204),13);else if(r.vehicle==Vehicle::MarshCrawler)b.text(bx,y+63,L"Clay/Pad L "+decimal(r.ground.leftWet*100,0)+L"%/"+decimal(r.ground.leftContact*4,0)+L" R "+decimal(r.ground.rightWet*100,0)+L"%/"+decimal(r.ground.rightContact*4,0),RGB(176,201,204),13); else if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
     else { b.fill(bx,y+62,220,6,RGB(49,58,60));b.fill(bx,y+62,int(220*r.ground.wetFraction),6,RGB(151,92,49)); }
 }
 struct Input{
@@ -269,7 +275,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(wp==VK_RETURN)v->run.paused=!v->run.paused;
                 if(wp=='V'){v->run.selectVehicle(nextVehicle(v->run.vehicle));v->input.release();}
                 if(wp==VK_TAB)v->top=!v->top;if(wp=='C')v->close=!v->close;if(wp=='G')v->run.lowRange=!v->run.lowRange;
-                if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'){v->run.select(wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
+                if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'){v->run.select(wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='T'&&v->run.retry()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
             }return 0;
         case WM_KEYUP:v->input.key(wp,false);return 0;
         case WM_KILLFOCUS:v->input.release();v->run.paused=true;return 0;
@@ -545,6 +551,71 @@ int benchWitness(){
     };
     auto direct=run("collapsed",false,false),control=run("held",true,false),alternate=run("shoulder",false,true);
     return direct.moved>100&&direct.height>direct.after+.09f&&direct.gates==0&&control.gates>=1&&alternate.gates>=1&&!direct.bad&&!control.bad&&!alternate.bad?0:84;
+}
+int benchRecoveryWitness(){
+    setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-bench-recovery-witness.txt");
+    auto capture=[&](const char* path){render(bmp,r,false,true);bmp.save(path);};
+    auto drive=[&](float throttle,float untilX,int limit){
+        for(int i=0;i<limit&&r.trial.end==End::Running&&(throttle>0?r.trial.pos.x<untilX:r.trial.pos.x>untilX);++i)
+            r.advance({throttle,0,false});
+    };
+    auto stop=[&](){for(int i=0;i<25&&r.trial.end==End::Running;++i)r.advance({0,0,true});};
+    auto turn=[&](float angle){for(int i=0;i<210&&r.trial.end==End::Running;++i){float err=std::remainder(angle-r.trial.heading,6.2831853f);if(std::abs(err)<.025f)break;r.advance({0,std::clamp(err*2.f,-1.f,1.f),false});}};
+    auto shoulder=[&](){
+        turn(1.44f);for(int i=0;i<115&&r.trial.end==End::Running&&r.trial.pos.z<-.27f;++i)r.advance({.7f,0,false});
+        stop();turn(0);drive(.65f,-.65f,200);
+    };
+    auto finish=[&](){
+        evidence::Drive pilot(false);
+        pilot.route={benchGates[1],benchGates[2],benchGates[3]};
+        Input keys;
+        for(int i=0;i<2000&&r.trial.end==End::Running;++i){
+            auto c=pilot.input(r.trial);float phase=float((i*37)%100)/100.f;
+            keys.key('W',c.drive>.1f);keys.key('S',c.drive<-.1f);
+            keys.key('A',c.steer<0&&phase<-c.steer);keys.key('D',c.steer>0&&phase<c.steer);keys.key(VK_SPACE,c.brake);
+            r.advance(keys.controls());
+        }
+        capture("bench-recovered-finish.bmp");
+        log<<"finish="<<int(r.trial.end)<<" gates="<<r.trial.next<<" ticks="<<r.trial.ticks<<" pos="<<r.trial.pos.x<<","<<r.trial.pos.z<<" splits=";
+        for(auto split:r.trial.splits)log<<split<<",";
+        log<<" bad="<<r.sim.stats().badParticles<<std::endl;
+        return r.trial.end==End::Complete&&r.trial.next==4&&!r.sim.stats().badParticles;
+    };
+    r.select(Course::BenchCollapse);r.paused=false;
+    bool premature=!r.retry();
+    for(int i=0;i<65;++i)r.advance({0,0,true});
+    drive(.65f,-.65f,180);stop();
+    const float missedX=r.trial.pos.x;
+    bool missed=r.trial.next==0&&r.trial.end==End::Running&&missedX>-.8f;
+    capture("bench-recovery-missed.bmp");
+    drive(-.75f,-3.70f,280);stop();
+    const float reverseX=r.trial.pos.x;
+    shoulder();const int cleared=r.trial.next;
+    capture("bench-recovery-shoulder.bmp");
+    log<<"missed="<<missed<<" x="<<missedX<<" backed_to="<<reverseX<<" shoulder_gates="<<cleared<<" shoulder_position="<<r.trial.pos.x<<","<<r.trial.pos.z<<std::endl;
+    bool complete=finish();
+    // Actual driven boundary failure; retry stages the original start without resetting the collapsed native stock.
+    r.reset();r.paused=false;
+    for(int i=0;i<65;++i)r.advance({0,0,true});
+    drive(.8f,4.6f,500);
+    bool boundary=r.trial.end==End::Boundary;
+    std::vector<ParticleSample> prior,retained,after;
+    r.sim.snapshot(prior,true);
+    bool retry=r.retry();r.sim.snapshot(retained,true);
+    size_t mismatches=0,disturbed=0;
+    if(prior.size()!=retained.size()||prior.size()!=r.initial.size())throw std::runtime_error("retry stock mismatch");
+    for(size_t i=0;i<prior.size();++i){
+        const auto &a=prior[i],&b=retained[i],&c=r.initial[i];
+        mismatches+=a.id!=b.id||a.material!=b.material||a.position.x!=b.position.x||a.position.y!=b.position.y||a.position.z!=b.position.z;
+        if(c.material==0)disturbed+=std::abs(a.position.y-c.position.y)>.08f;
+    }
+    bool staged=retry&&r.paused&&r.trial.next==0&&r.ticks==0&&r.retries==1&&r.trial.end==End::Running;
+    capture("bench-recovery-retry.bmp");
+    r.paused=false;shoulder();bool again=finish();
+    r.reset();r.sim.snapshot(after,true);size_t resetMismatch=0;
+    for(size_t i=0;i<after.size();++i){const auto a=after[i].position,b=r.initial[i].position;resetMismatch+=after[i].id!=r.initial[i].id||std::hypot(a.x-b.x,a.z-b.z)+std::abs(a.y-b.y)>1e-6f;}
+    log<<"premature_refused="<<premature<<" boundary="<<boundary<<" retry="<<staged<<" retained_differences="<<mismatches<<" displaced_deck="<<disturbed<<" reset_mismatch="<<resetMismatch<<" stock="<<prior.size()<<std::endl;
+    return premature&&missed&&reverseX<missedX-2.f&&cleared>=1&&complete&&boundary&&staged&&!mismatches&&disturbed>100&&again&&!resetMismatch?0:86;
 }
 int spillWitness(){
     setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-spill-witness.txt");
@@ -848,6 +919,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--bench-recovery-witness")return benchRecoveryWitness();
     if(std::wstring(args)==L"--bench-witness")return benchWitness();
     if(std::wstring(args)==L"--spill-witness")return spillWitness();
     if(std::wstring(args)==L"--recovery-witness")return recoveryWitness();
@@ -865,4 +937,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
