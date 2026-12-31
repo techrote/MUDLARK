@@ -616,6 +616,76 @@ int rutScrubWitness(){
     auto control=run(false),scrub=run(true);
     return scrub.contact>20&&scrub.moving>control.moving&&scrub.movedLip>control.movedLip&&scrub.retreat>.15f&&!control.bad&&!scrub.bad?0:79;
 }
+int workshopBankWitness(){
+    // Use the actual editor persistence path, but never replace an existing route.
+    if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
+    setFatalQuiet(true); Window w; Bitmap bmp(1280,820);
+    std::ofstream log("mudlark-bank-witness.txt");
+    auto dist=[](Vec3 a,Vec3 b){return std::hypot(std::hypot(a.x-b.x,a.z-b.z),a.y-b.y);};
+    auto require=[](bool p,const char* why){if(!p)throw std::runtime_error(why);};
+    w.enterWorkshop();w.selected=5;
+    TerrainPatch bank{-1.42f,-1.13f,.70f,PatchMaterial::Clay,5,PatchProfile::RiseEast};
+    require(w.editPatch(bank),"edit graded clay bank");
+    auto before=w.run.initial;
+    auto wrong=bank;wrong.radius=20;
+    require(!w.editPatch(wrong)&&w.run.layout.patches[0].radius==bank.radius,"invalid editor edit changed recipe");
+    w.save(); require(w.note.find(L"Scenario saved")==0,"editor save");
+    auto other=bank;other.shape=PatchProfile::RiseWest;
+    require(w.editPatch(other),"editor alternate orientation");
+    w.open();require(w.run.layout.patches[0].shape==bank.shape,"editor reopen shape");
+    auto checkEqual=[&](const auto& a,const auto& b){
+        require(a.size()==b.size(),"stock count");
+        for(size_t i=0;i<a.size();++i) require(a[i].id==b[i].id&&a[i].material==b[i].material
+            &&dist(a[i].position,b[i].position)<1e-6f,"exact reset mismatch");
+    };
+    checkEqual(before,w.run.initial);
+    render(bmp,w.run,true,false,w.selected,w.note);require(bmp.save("bank-editor.bmp"),"editor capture");
+    for(auto vehicle:{Vehicle::SurveyBall,Vehicle::MarshCrawler}){
+        auto& r=w.run;r.selectVehicle(vehicle);
+        std::vector<ParticleSample> idle,drive,reset,settled;
+        float maxWet=0,maxBed=0,maxLip=0;
+        auto sample=[&](bool driving){
+            r.reset();r.paused=false;
+            for(int i=0;i<65;++i)r.advance({0,0,true});
+            if(driving)r.sim.snapshot(settled,true);
+            for(int i=0;i<150&&r.trial.end==End::Running;++i){
+                if(driving&&r.trial.pos.x>-2.2f&&r.trial.pos.x<-.6f){
+                    maxWet=std::max(maxWet,r.ground.wetFraction);
+                    maxBed=std::max(maxBed,r.ground.surface);
+                    maxLip=std::max(maxLip,r.ground.frontRise);
+                }
+                r.advance(driving?Controls{1,0,false}:Controls{0,0,true});
+            }
+            r.sim.snapshot(driving?drive:idle,true);
+        };
+        sample(false);sample(true);
+        require(idle.size()==drive.size()&&drive.size()==r.initial.size(),"finite stock");
+        size_t changed=0,settledChanged=0,bankGrains=0,pins=0;
+        float e=0,we=0;unsigned ec=0,wc=0;
+        for(size_t i=0;i<drive.size();++i){
+            const auto& a=r.initial[i];const auto& b=drive[i];
+            require(a.id==b.id&&a.id==idle[i].id&&a.id==settled[i].id&&a.material==b.material&&
+                std::isfinite(b.position.x+b.position.y+b.position.z),"native grain identity");
+            if(a.material==1&&bank.covers(a.position.x,a.position.z)){
+                ++bankGrains;changed+=dist(b.position,idle[i].position)>.06f;
+                settledChanged+=dist(settled[i].position,a.position)>.06f;
+                if(a.position.x>bank.x){e+=settled[i].position.y;++ec;}else{we+=settled[i].position.y;++wc;}
+            }
+            if(a.material>=2&&a.material!=tireMaterial&&dist(a.position,b.position)>1e-5f)++pins;
+        }
+        log<<"vehicle "<<int(vehicle)<<" particles "<<drive.size()<<" bank "<<bankGrains
+           <<" settled displaced "<<settledChanged<<" high/low origin mean heights "<<e/std::max(1u,ec)<<"/"<<we/std::max(1u,wc)
+           <<" x "<<r.trial.pos.x<<" sampled wet "<<maxWet<<" bed "<<maxBed<<" lip "<<maxLip
+           <<" changed vs matched idle "<<changed<<" moved pins "<<pins<<" bad "<<r.sim.stats().badParticles<<std::endl;
+        require(r.trial.pos.x>-2.2f&&maxWet>.4f&&changed>0&&maxLip>.02f&&ec&&wc&&e/ec-we/wc>.015f&&!pins&&!r.sim.stats().badParticles,"native encounter not demonstrated");
+        render(bmp,r,false,true,w.selected,w.note);
+        require(bmp.save(vehicle==Vehicle::SurveyBall?"bank-ball.bmp":"bank-crawler.bmp"),"drive capture");
+        r.reset();r.sim.snapshot(reset,true);checkEqual(r.initial,reset);
+        log<<"exact reset passed"<<std::endl;
+    }
+    return 0;
+}
+
 int benchWitness(){
     setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-bench-witness.txt");
     struct Result{int gates=0;unsigned moved=0,bad=0,total=0,awake=0;float height=0,after=0,x=0,z=0,gateSurface=0;};
@@ -1072,6 +1142,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--workshop-bank-witness")return workshopBankWitness();
     if(std::wstring(args)==L"--bench-recovery-witness")return benchRecoveryWitness();
     if(std::wstring(args)==L"--bench-witness")return benchWitness();
     if(std::wstring(args)==L"--crawler-course-witness")return crawlerCourseWitness();
@@ -1091,4 +1162,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
