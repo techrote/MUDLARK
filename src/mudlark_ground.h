@@ -5,6 +5,22 @@
 namespace mudlark {
 // An inexpensive, bounded footprint measurement from the solver snapshot.
 // This is support/traction feedback for a kinematic ball, not a rigid-body force solve.
+// Near-front/rear broad elevated occupancy; bound the influence of isolated flying grains.
+inline void measureClearance(GroundFeedback& g,const std::vector<ParticleSample>& particles,Vec3 position,float heading){
+    unsigned hits[2][6]{};
+    const float c=std::cos(heading),sn=std::sin(heading);
+    for(const auto& p:particles){
+        if(p.material>2||p.position.y+p.radius<.23f||p.position.y-p.radius>1.2f)continue;
+        const float dx=p.position.x-position.x,dz=p.position.z-position.z;
+        if(std::abs(dx)>1.f||std::abs(dz)>1.f)continue;
+        const float f=dx*c+dz*sn,l=dz*c-dx*sn,d=std::abs(f);
+        if(d<.24f||d>.78f||std::abs(l)>.32f)continue;
+        const int i=f<0?1:0,k=(d>.51f?3:0)+std::clamp(int((l+.32f)/.64f*3),0,2);
+        ++hits[i][k];
+    }
+    auto occupied=[&](int d){float sum=0;for(int k=0;k<6;++k)sum+=std::min(1.f,hits[d][k]/4.f);return sum/6.f;};
+    g.frontObstruction=occupied(0);g.rearObstruction=occupied(1);
+}
 inline GroundFeedback measureGround(const std::vector<ParticleSample>& particles,Vec3 position,float heading=0){
     float top[9]{},rim[2][9]{}; unsigned count=0, wet=0;
     const float hx=std::cos(heading),hz=std::sin(heading);

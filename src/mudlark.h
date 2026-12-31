@@ -20,7 +20,7 @@ constexpr std::array<Gate,4> gates{{
 }};
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
-enum class Course { Overburden, Terrace, Frost, RutAscent };
+enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron };
 enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
 inline constexpr Vehicle nextVehicle(Vehicle v){return v==Vehicle::SurveyBall?Vehicle::RidgeBuggy:v==Vehicle::RidgeBuggy?Vehicle::MarshCrawler:Vehicle::SurveyBall;}
 struct DriveProfile {
@@ -47,7 +47,11 @@ constexpr std::array<Gate,4> frostGates{{
     {3.65f,.88f,.74f,"FINISH"}
 }};
 constexpr Gate frostMarker{.15f,.39f,.41f,"DRIFT SURVEY"};
-inline const auto& courseGates(Course c) { return c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
+constexpr std::array<Gate,4> spillGates{{
+    {-1.86f,-.55f,.67f,"APRON"}, {2.40f,-.80f,.70f,"HAUL"},
+    {3.45f,1.f,.67f,"TURN"}, {-.38f,1.23f,.72f,"FINISH"}
+}};
+inline const auto& courseGates(Course c) { return c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
 inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
 inline float frostBed(float x,float z) {
     // Actual pinned downslope support, with a shoulder ridge and smoother runout.
@@ -84,7 +88,11 @@ struct Controls {
     float drive=0, steer=0; // [-1,1]
     bool brake=false, lowRange=false, scrub=false, scrubSpin=true;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; float leftContact=0,rightContact=0; bool contactSample=false; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; float leftContact=0,rightContact=0; bool contactSample=false; float frontObstruction=0,rearObstruction=0; };
+// Actual sampled clearance affects the kinematic drive policy, not a chassis force solve.
+inline float obstructionScale(const GroundFeedback& g,float drive,bool lowRange){
+    return 1.f-(lowRange?.65f:.96f)*std::clamp(drive<0?g.rearObstruction:g.frontObstruction,0.f,1.f);
+}
 inline float rutResistance(const GroundFeedback& g, float drive) {
     // Bounded terrain-sampled resistance, not a measured contact impulse.
     float lip=drive<0?g.rearRise:g.frontRise;
@@ -131,6 +139,8 @@ struct Trial {
         // Low range trades traversal speed for maintaining crawl at a measured loose bank.
         // Both ranges respond to the same live material and directional rim; no hidden collider.
         const float rim=feedback?rutResistance(*feedback,controls.drive):0.f;
+        const float clearance=feedback&&course==Course::SpillApron?obstructionScale(*feedback,controls.drive,controls.lowRange):1.f;
+        desired*=clearance;
         if(feedback&&!controls.brake){
             if(controls.lowRange)desired=std::clamp(desired,-.95f,.95f)*(1.f-.12f*rim);
             else desired*=1.f-.75f*rim;
@@ -142,7 +152,7 @@ struct Trial {
             float cap=controls.lowRange?v.lowSpeed:v.highSpeed-v.wetSpeedLoss*drag;
             float steer=controls.steer*.79f;
             float grade=feedback?feedback->grade*(controls.drive<0?-1.f:1.f):0.f;
-            float drive=controls.drive*cap*std::clamp(1.f-.65f*grade,.7f,1.15f)*(1.f-(controls.lowRange?.09f:.36f)*rim);
+            float drive=controls.drive*cap*clearance*std::clamp(1.f-.65f*grade,.7f,1.15f)*(1.f-(controls.lowRange?.09f:.36f)*rim);
             float limit=controls.lowRange?1.45f:cap;
             // Deliberate slow tread scrub is independent of the speed range.
             // Only nearby actual pads (or the solver floor) permit scrub drive;
@@ -193,6 +203,7 @@ struct Trial {
                 if(controls.lowRange) target=std::clamp(target,-v.lowSpeed,v.lowSpeed)*(1.f-.18f*rim);
                 else target*=1.f-.83f*rim;
             }
+            target*=clearance;
             if(controls.brake)target=0;
             const float acceleration=(controls.lowRange?v.accel*1.12f:v.accel)*grip;
             const float delta=(controls.brake?v.brake*grip:acceleration)*stepTime;
@@ -296,6 +307,29 @@ inline Scene rutAscent() {
     return s;
 }
 
+// Tall finite loose dry stock: native pile falls/spreads in the haul lane.
+inline Scene spillApron() {
+    Scene s=overburden();s.matName[0]="Loose quarry spoil";
+    s.mat[0].friction=.52f;s.mat[0].rolling=.20f;
+    for(size_t i=0;i<s.pos.size();++i){
+        const auto mat=s.phase[i]&255u;if(mat!=3&&mat!=4)continue;
+        for(size_t j=0;j<gates.size();++j){
+            const auto& g=gates[j];const auto& target=spillGates[j];
+            if(std::abs(s.pos[i].x-g.x)<.001f){
+                s.pos[i].x=target.x;s.pos[i].z=target.z+std::copysign(target.radius+.08f,s.pos[i].z-g.z);break;
+            }
+        }
+    }
+    for(int x=0;x<17;++x)for(int z=0;z<19;++z){
+        const float px=-3.42f+x*.052f,pz=-1.86f+z*.052f;
+        const int layers=10+int(3*std::max(0.f,1.f-std::abs(x-8.f)/8.f));
+        for(int y=0;y<layers;++y){
+            s.pos.push_back({px+(y&1)*.010f,.078f+y*.050f,pz,grain});
+            s.vel.push_back({0,0,0,0});s.phase.push_back(makePhase(0,0,unsigned((x*193+z*47+y*131)&65535)));
+        }
+    }
+    return s;
+}
 inline Scene terrace() {
     Scene s;
     s.boxMin={minX,0,minZ}; s.boxMax={maxX,2.1f,maxZ};

@@ -127,3 +127,22 @@ The owner requested a persistent staged effort, not isolated one-off prototypes.
 The original roadmap's valid engineering distinctions remain: preserve Granularity editor/Blender entry; make the terrain push back through verified actual contact rather than ungrounded claims of two-way traction; choose replayable courses and a modest portable starter mode, scale up only where useful; measure native count/step/render/memory separately and avoid whole-scene render synchronization. Original starting plan lives in the history preceding this documentation revision and the original design/build guides. Do not repeat finished small witnesses simply because they appear in those notes.
 
 **Stage B checkpoint (Rut Ascent):** the fourth course now exposes an actual raised wet lip and dry shoulder, with native matched scrub-to-forward/reverse comparison. The preparation changes subsequent bed height, but matched crawler clearance and crossing time do not improve. Keep this as a negative result; next recoverable obstruction or attachment should prove consequential clearance against a blocked/disabled control before claiming stronger traction. Three original courses and all roster profiles are retained.
+
+
+### 00:27 checkpoint — Stage B/C physical clearance and finite dry collapse
+
+The fifth selectable course, Spill Apron, adds a real finite tall dry-spoil
+stock that settles into the direct approach. Live front/rear elevated-stock
+sampling changes the speed policy only in this course. All three vehicle
+profiles preserve their prior contact geometry and old-course handling.
+Native crawler direct/control/bypass and reverse/reset evidence is in the
+engineering journal. The measured displacement, actual stock-height fall,
+loaded direct approach failing to reach the first gate in the same drive
+window, and ordinary steering bypass reaching it without high load are the
+new acceptance slice. Stage B remains open for supported suspension/landing
+and independent reciprocal force investigation; Stage C now has a finite
+collapsing obstructing pile but not a chain cascade, force-integrated chassis,
+full high-volume tier or multiple simultaneous events. Next consider a distinct
+native support failure or terrain carried into a later route, with a recovery
+alternative and exact accounting. Do not repeat this pile merely to increase
+its particle count.

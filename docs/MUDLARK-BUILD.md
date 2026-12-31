@@ -154,3 +154,22 @@ Hold **B** while driving W/S on Marsh Crawler to use a deliberately slow, contac
 ### Rut Ascent (4) and recovery witness
 
 Press **4** in the standalone player to stage the physical raised clay lip, dry shoulder and familiar ordered gates. **V** retains the selected course but stages a new vehicle/world. **B+W/S** is the crawler's scrub preparation; try G for the next low-range drive, or steer around the wet mound. Use the existing R fresh reset. The previously private `--rut-witness` still uses its identical native fixture; the new selectable course uses that same authored source. `--recovery-witness` compares the actual supported crawler scrub with circulation disabled and an ordinary Buggy strategy, measures post-prep forward travel, first gate from trial start, peak sampled bed and reverse retreat; it emits four offscreen captures and a plain receipt. It asserts matched crawler travel, measurable bed reduction, first-gate crossing and safe reverse with zero bad particles. It does not require increased speed, because real evidence does not support that claim. Run in an isolated working directory using the normal native target and preserve any existing receipts. No complete human lap or force-solver claim.
+
+
+### Spill Apron (fifth standalone trial)
+
+Press **5** to stage the actual finite dry-spoil pile and the four new gate
+locations, then Enter. A/D steer, W/S drive, Space brake, G low range and
+R fresh reset. The HUD shows the measured front/rear elevated-stock occupancy
+percentage. High-range driving into dense obstruction slows considerably;
+reverse and steer away to use the open shoulder or try low-range crawl.
+The response is a dimensionless sampled clearance policy; no concealed wall,
+rigid-body collision force or automatic route choice is implied.
+
+Run the SM75 standalone with `--spill-witness` in an isolated writable folder
+for direct, feedback-disabled and steer-around arms. It records actual finite
+stock collapse, reached gates, measured occupancy, post-settle stock shifts,
+reverse travel, native bad-particle count and full reset census. Actual GDI
+start, settled, direct, control and bypass captures are written locally.
+The bypass uses ordinary skid-drive inputs; this witness qualifies the first
+gate and recovery, not a complete human playthrough or display FPS.

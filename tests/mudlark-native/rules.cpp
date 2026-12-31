@@ -80,6 +80,19 @@ int main() try {
     require(raised>150&&dryShoulder>50&&courseGates(Course::RutAscent)[0].x==gates[0].x,"actual raised loose clay and usable dry shoulder with unchanged gates");
     printf("rut ascent authored grains %zu, elevated clay %zu, dry shoulder %zu\n",ascent.pos.size(),raised,dryShoulder);
 
+    const Scene spill=spillApron();
+    require(spill.pos.size()>baseline.pos.size()+3000&&courseGates(Course::SpillApron)[0].x!=gates[0].x,"Spill Apron authored loose stock and distinct gates");
+    std::vector<ParticleSample> obstruction;
+    for(int i=0;i<6;++i)for(int j=0;j<4;++j)obstruction.push_back({unsigned(obstruction.size()),{i<3?.40f:.65f,.29f+j*.03f,(i%3-1)*.20f},{0,0,0},grain,0,0});
+    GroundFeedback measured;measureClearance(measured,obstruction,{0,.29f,0},0);
+    require(measured.frontObstruction>.99f&&measured.rearObstruction==0,"directional native physical occupancy");
+    GroundFeedback flipped;measureClearance(flipped,obstruction,{0,.29f,0},3.14159265f);
+    require(flipped.frontObstruction==0&&flipped.rearObstruction>.99f,"reverse directional clearance");
+    require(obstructionScale(measured,1,false)<.05f&&obstructionScale(measured,-1,false)==1&&obstructionScale(measured,1,true)>.3f,"bounded clearance response");
+    Trial blocked,unblocked,legacyClear;blocked.course=Course::SpillApron;unblocked=blocked;legacyClear.course=Course::Overburden;
+    GroundFeedback noObstruction=measured;noObstruction.frontObstruction=0;
+    for(int i=0;i<60;++i){blocked.advance({1,0,false},p,&measured);unblocked.advance({1,0,false},p,&noObstruction);legacyClear.advance({1,0,false},p,&measured);}
+    require(blocked.velocity<.12f&&unblocked.velocity>1.5f&&legacyClear.velocity==unblocked.velocity,"Spill-only feedback and retained legacy handling");
     Scene buggy=baseline;addVehicle(buggy,Vehicle::RidgeBuggy,Course::Overburden);
     require(buggy.grips.size()==4&&buggy.pos.size()==baseline.pos.size()+216,"actual native tread setup");
     for(size_t i=baseline.pos.size();i<buggy.pos.size();++i){
