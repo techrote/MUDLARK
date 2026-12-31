@@ -152,6 +152,50 @@ int main() try {
         printf("terrain patch vehicle %d: wet/dry %.2f/%.2f, height %.3f/%.3f, speed %.3f/%.3f\n",int(vehicle),wet.wetFraction,dry.wetFraction,wet.surface,dry.surface,wetTrial.velocity,dryTrial.velocity);
     }
     printf("terrain scene wet/packed stock %zu/%zu, unchanged pins %zu\n",raisedScene.pos.size(),packedScene.pos.size(),a.size());
+    // Actual loose native ramp columns, not a visual sloping mesh. The flat
+    // control retains a uniform depth; mirrored stock should reverse the live
+    // sampler's high lip without modifying unrelated pins or vehicle policy.
+    WorkshopRoute rampRoute=restored;
+    TerrainPatch ramp{-.95f,-.70f,.55f,PatchMaterial::Clay,5};
+    ramp.shape=PatchProfile::RiseEast;
+    require(ramp.depthAt(ramp.x-ramp.radius,ramp.z)==1&&ramp.depthAt(ramp.x+ramp.radius,ramp.z)==5,"ramp endpoints");
+    require(rampRoute.setPatch(0,ramp),"directional ramp authoring");
+    std::stringstream rampFile;require(writeWorkshop(rampFile,rampRoute),"write v3 ramp");
+    WorkshopRoute reopenedRamp;require(readWorkshop(rampFile,reopenedRamp)&&reopenedRamp.patches[0].shape==PatchProfile::RiseEast,"ramp v3 roundtrip");
+    auto corrupted=ramp;corrupted.shape=static_cast<PatchProfile>(9);
+    require(!reopenedRamp.setPatch(0,corrupted)&&reopenedRamp.patches[0].shape==PatchProfile::RiseEast,"invalid ramp is transactional");
+    std::istringstream v2("MUDLARK_ROUTE_2\n-2.56 -1.15 .64\n2.59 -.48 .70\n3.50 1 .67\n.41 1.20 .72\n-.16 .03 .40\n-.95 -.70 .55 2 5\n.95 -.85 .55 0 3\n1.45 .95 .55 0 3\n");
+    WorkshopRoute oldV2;require(readWorkshop(v2,oldV2)&&oldV2.patches[0].shape==PatchProfile::Flat&&oldV2.patches[0].material==PatchMaterial::Clay&&oldV2.patches[0].layers==5,"v2 flat compatibility");
+    std::istringstream badV3("MUDLARK_ROUTE_3\n-2.56 -1.15 .64\n2.59 -.48 .70\n3.50 1 .67\n.41 1.20 .72\n-.16 .03 .40\n-.95 -.70 .55 2 5 9\n.95 -.85 .55 0 3 0\n1.45 .95 .55 0 3 0\n");
+    require(!readWorkshop(badV3,reopenedRamp)&&reopenedRamp.patches[0].shape==PatchProfile::RiseEast,"malformed v3 retains valid layout");
+    const auto rampScene=workshopScene(reopenedRamp);
+    const auto rampReset=workshopScene(reopenedRamp);
+    require(rampScene.pos.size()==rampReset.pos.size()&&rampScene.phase==rampReset.phase,"ramp fresh reset identical phase");
+    for(size_t i=0;i<rampScene.pos.size();++i)require(equalGrain(rampScene.pos[i],rampReset.pos[i]),"ramp exact fresh geometry");
+    auto rampPins=pinned(rampScene);
+    require(rampPins.size()==a.size(),"ramp pins count");
+    for(size_t i=0;i<a.size();++i)require(equalGrain(rampPins[i].first,a[i].first)&&rampPins[i].second==a[i].second,"ramp all pins identical");
+    const Vec3 centre{ramp.x,.36f,ramp.z};
+    std::array<GroundFeedback,4> directional{};
+    for(int direction=0;direction<4;++direction){
+        ramp.shape=static_cast<PatchProfile>(direction+1);
+        require(rampRoute.setPatch(0,ramp),"quad ramp orientation");
+        auto rampParticles=samples(workshopScene(rampRoute));
+        const float heading=direction*1.57079632679f;
+        auto facing=measureGround(rampParticles,centre,heading);
+        auto turning=measureGround(rampParticles,centre,heading+3.14159265359f);
+        directional[direction]=measureGround(rampParticles,centre,0);
+        printf("ramp profile %d: native stock %zu, uphill front/rear %.3f/%.3f, downhill %.3f/%.3f\n",direction+1,rampParticles.size(),facing.frontRise,facing.rearRise,turning.frontRise,turning.rearRise);
+        require(facing.wetFraction>.90f&&facing.frontRise>facing.rearRise+.03f,"actual rise ahead in authored direction");
+        require(turning.rearRise>turning.frontRise+.03f,"actual rise behind on reverse heading");
+    }
+    const auto flatParticles=samples(workshopScene(oldV2));
+    const auto flatRamp=measureGround(flatParticles,centre,0);
+    require(std::abs(flatRamp.frontRise-flatRamp.rearRise)<.03f,"flat native control has no directional lip");
+    Trial riseTrial,fallTrial;riseTrial.pos=fallTrial.pos=centre;
+    for(int i=0;i<40;++i){riseTrial.advance({1,0,false},p,&directional[0]);fallTrial.advance({1,0,false},p,&directional[2]);}
+    printf("matched ramp sampler drive: rise/fall %.3f/%.3f m/s\n",riseTrial.velocity,fallTrial.velocity);
+    require(fallTrial.velocity>riseTrial.velocity+.08f,"reversed real native ramp sample changes drive response");
     const Scene stepped=terrace();
     require(stepped.pos.size()>20000&&std::abs(terraceBed(0,-1.25f)-terraceBed(-4.05f,-1.25f))>.15f,"native raised terrace geometry");
     Trial uphill,downhill;uphill.course=downhill.course=Course::Terrace;

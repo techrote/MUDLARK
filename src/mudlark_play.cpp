@@ -234,6 +234,14 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         const COLORREF color=selected==i+5?RGB(255,255,255):patch.material==PatchMaterial::Clay?RGB(219,139,100):RGB(222,194,122);
         ring({patch.x,patch.z,patch.radius,"PATCH"},color);
         auto q=p(patch.x,.38f,patch.z);
+        if(patch.shape!=PatchProfile::Flat){
+            const auto d=patch.riseDirection();const float span=patch.radius*.65f;
+            auto low=p(patch.x-d[0]*span,.38f,patch.z-d[1]*span);
+            auto high=p(patch.x+d[0]*span,.38f,patch.z+d[1]*span);
+            auto left=p(patch.x+d[0]*span*.65f-d[1]*span*.25f,.38f,patch.z+d[1]*span*.65f+d[0]*span*.25f);
+            auto right=p(patch.x+d[0]*span*.65f+d[1]*span*.25f,.38f,patch.z+d[1]*span*.65f-d[0]*span*.25f);
+            b.line(low,high,color,2);b.line(high,left,color,2);b.line(high,right,color,2);
+        }
         b.text(q.x-32,q.y+20,L"PATCH "+std::to_wstring(i+1),color,13,FW_BOLD);
     }
     auto mq=p(marker.x,.38f,marker.z);b.text(mq.x-27,mq.y-25,L"SURVEY",RGB(113,192,247),13,FW_BOLD);
@@ -241,7 +249,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
     b.text(18,10,r.workshop?L"MUDLARK / TERRAIN WORKSHOP (UNSCORED)":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     b.text(18,42,L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub (crawler)   Tab Overhead   C Close",RGB(165,190,190),15);
-    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  [/] Depth  F5 Save  F9 Open  Enter Drive":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   P Workshop   Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Enter":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   P Workshop   Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -253,7 +261,8 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     std::wstring workshopNote=note;
     if(r.workshop&&r.paused&&selected>=5&&selected<8){
         const auto& patch=r.layout.patches[selected-5];
-        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":L"CLAY")+L" / "+std::to_wstring(patch.layers)+L" layers. "+note;
+        constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N"};
+        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
     }
     b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):L"Test drive: ordered gates and optional survey. No built-in record can change."):r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
     auto name=profile(r.vehicle).name;
@@ -352,9 +361,10 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                     if(wp==VK_OEM_PLUS||wp==VK_ADD||wp==VK_OEM_MINUS||wp==VK_SUBTRACT){float d=(wp==VK_OEM_PLUS||wp==VK_ADD)?.05f:-.05f;
                         if(v->selected<5){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+d);}
                         else{auto p=v->run.layout.patches[v->selected-5];p.radius+=d;v->editPatch(p);}return 0;}
-                    if(v->selected>=5&&(wp==VK_F6||wp==VK_OEM_4||wp==VK_OEM_6)){
+                    if(v->selected>=5&&(wp==VK_F6||wp==VK_F7||wp==VK_OEM_4||wp==VK_OEM_6)){
                         auto p=v->run.layout.patches[v->selected-5];
                         if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%3);
+                        else if(wp==VK_F7)p.shape=static_cast<PatchProfile>((int(p.shape)+1)%5);
                         else p.layers+=wp==VK_OEM_4?-1:1;
                         v->editPatch(p);return 0;
                     }

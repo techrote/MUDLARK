@@ -60,10 +60,31 @@ inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Cour
 // Workshop patches replace finite loose grain columns at authored starts.
 // Disabled patches are inert; later slots would be ambiguous, so overlap is refused.
 enum class PatchMaterial { Off, Packed, Clay };
+// Direction is the high end of an authored finite loose-stock ramp.
+enum class PatchProfile { Flat, RiseEast, RiseSouth, RiseWest, RiseNorth };
 struct TerrainPatch {
     float x=0,z=0,radius=.55f;
     PatchMaterial material=PatchMaterial::Off;
     int layers=3;
+    PatchProfile shape=PatchProfile::Flat;
+    // +X is east and +Z is south in the overhead map. One layer at the low edge,
+    // up to the selected maximum at the high edge; deterministic integer columns.
+    std::array<float,2> riseDirection()const {
+        switch(shape){
+        case PatchProfile::RiseEast:return {1,0};
+        case PatchProfile::RiseSouth:return {0,1};
+        case PatchProfile::RiseWest:return {-1,0};
+        case PatchProfile::RiseNorth:return {0,-1};
+        default:return {0,0};
+        }
+    }
+    int depthAt(float px,float pz)const {
+        if(shape==PatchProfile::Flat)return layers;
+        const auto direction=riseDirection();
+        const float along=((px-x)*direction[0]+(pz-z)*direction[1])/radius;
+        const float fraction=std::clamp((along+1.f)*.5f,0.f,1.f);
+        return 1+int(std::floor(fraction*(layers-1)+.5f));
+    }
     bool covers(float px,float pz)const {
         return material!=PatchMaterial::Off && std::hypot(px-x,pz-z)<=radius;
     }
@@ -89,7 +110,7 @@ struct WorkshopRoute {
             const auto& p=patches[i];
             if(!std::isfinite(p.x)||!std::isfinite(p.z)||!std::isfinite(p.radius)||
                p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>5||
-               int(p.material)<0||int(p.material)>2)return false;
+               int(p.material)<0||int(p.material)>2||int(p.shape)<0||int(p.shape)>4)return false;
             const float margin=p.radius+.18f;
             if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
                std::hypot(p.x-start.x,p.z-start.z)<p.radius+.48f)return false;
@@ -369,7 +390,8 @@ inline Scene overburden(const WorkshopRoute* layout=nullptr) {
             // depth. Independent new seed keeps all untouched grains identical.
             for(int l=0;l<layers;++l)rng=rng*1664525u+1013904223u;
             int material=patch->material==PatchMaterial::Clay?1:0;
-            for(int l=0;l<patch->layers;++l){
+            const int depth=patch->depthAt(x,z);
+            for(int l=0;l<depth;++l){
                 s.pos.push_back({x+(l&1)*.010f,grain+l*.046f,z,grain});
                 s.vel.push_back({0,0,0,0});
                 s.phase.push_back(makePhase(material,0,unsigned((ix*193+iz*47+l*131)&65535)));

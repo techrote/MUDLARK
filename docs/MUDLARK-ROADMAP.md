@@ -154,3 +154,8 @@ P workshop has separately editable four-gate layouts and optional survey, bounde
 
 ### 13:27 checkpoint — Stage E terrain recipe
 Workshop now also has three separately movable, optional finite material/depth regions. Select and resize in the existing overhead authoring UI, choose packed spoil or clay, and save/reopen version 2 (version 1 still loads inert terrain). The actual native scene builder changes grain count/material/depth, retains all pins, and restores exact authored stock. CPU contract used production footprint sampling with native scene records for Ball and Crawler; wet/packed stock 28,636/26,476 and all 5,116 pins exact. The separate opt-in CUDA witness is source-ready, not executed. Next: actual CUDA two-profile encounter and Windows UI, then consider persistent altered-route consequence or slope/start profile authoring only if needed. Stage E acceptance is still open.
+
+
+### 14:27 checkpoint — Stage E directionally graded loose banks
+
+Terrain patches now support Flat plus four rising profiles, selected with F7. Their actual native loose columns vary from one layer at the low edge to the specified maximum at the high edge; this is not a visual or fixed drive surface. The authored recipe persists orientation in version 3 and reads versions 1/2. All original course logic, existing flat patch geometry, and pinned landmarks are retained. CPU production samplers distinguish each rise and its reversed heading, unlike a flat control; no native settling or GUI claims. Next priority is the remaining ordinary Windows authoring and CUDA two-profile actual encounter/reset, including whether a shaped loose bank survives long enough to offer a meaningful line. Do not mark Stage E complete.
