@@ -228,12 +228,20 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     auto marker=r.trial.activeMarker();
     ring(marker,r.trial.surveyed?RGB(84,170,122):RGB(113,192,247));
     if(r.workshop&&r.paused&&selected==4)ring({marker.x,marker.z,marker.radius+.06f,marker.name},RGB(255,255,255));
+    if(r.workshop&&r.paused)for(unsigned i=0;i<r.layout.patches.size();++i){
+        const auto& patch=r.layout.patches[i];
+        if(patch.material==PatchMaterial::Off&&selected!=i+5)continue;
+        const COLORREF color=selected==i+5?RGB(255,255,255):patch.material==PatchMaterial::Clay?RGB(219,139,100):RGB(222,194,122);
+        ring({patch.x,patch.z,patch.radius,"PATCH"},color);
+        auto q=p(patch.x,.38f,patch.z);
+        b.text(q.x-32,q.y+20,L"PATCH "+std::to_wstring(i+1),color,13,FW_BOLD);
+    }
     auto mq=p(marker.x,.38f,marker.z);b.text(mq.x-27,mq.y-25,L"SURVEY",RGB(113,192,247),13,FW_BOLD);
     int y=h-137;
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
-    b.text(18,10,r.workshop?L"MUDLARK / ROUTE WORKSHOP (UNSCORED)":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
+    b.text(18,10,r.workshop?L"MUDLARK / TERRAIN WORKSHOP (UNSCORED)":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     b.text(18,42,L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub (crawler)   Tab Overhead   C Close",RGB(165,190,190),15);
-    b.text(18,62,r.workshop?L"J/K Select  |  Click map to place  |  +/- radius  |  F5 Save  F9 Open  |  Enter Drive  1-6 Return":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   P Workshop   Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  [/] Depth  F5 Save  F9 Open  Enter Drive":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   P Workshop   Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -242,7 +250,12 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     b.text(18,y+9,status,c,20,FW_BOLD);
     const auto& gs=r.trial.activeGates(); std::wstring next=e==End::Running?std::wstring(gs[r.trial.next].name,gs[r.trial.next].name+strlen(gs[r.trial.next].name)):L"---";
     b.text(18,y+38,L"Gates "+std::to_wstring(r.trial.next)+L"/4   Next "+next+L"    Survey "+(r.trial.surveyed?L"FOUND":L"optional")+L"    Lap "+std::to_wstring(r.lap)+L"  "+decimal(r.trial.ticks*stepTime)+L" s   Retry "+std::to_wstring(r.retries),RGB(207,220,220),16);
-    b.text(18,y+65,r.workshop?(r.paused?(note.empty()?L"Paused edit: white ring marks selected objective. Edits reset native terrain.":note):L"Test drive: ordered gates and optional survey. No built-in record can change."):r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
+    std::wstring workshopNote=note;
+    if(r.workshop&&r.paused&&selected>=5&&selected<8){
+        const auto& patch=r.layout.patches[selected-5];
+        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":L"CLAY")+L" / "+std::to_wstring(patch.layers)+L" layers. "+note;
+    }
+    b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):L"Test drive: ordered gates and optional survey. No built-in record can change."):r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
     auto name=profile(r.vehicle).name;
     b.text(18,y+87,std::wstring(name,name+strlen(name))+(r.vehicle==Vehicle::MarshCrawler?L" / cycling tread pads / V switches fresh":profile(r.vehicle).wheels?L" / four real kinematic tires / V switches fresh":L" / L retains terrain after finish"),RGB(252,191,100),14,FW_BOLD);
     std::wstring times=L"Splits";
@@ -273,8 +286,14 @@ struct Window{
     Run run;Input input; bool top=false,close=false;
     unsigned selected=0;std::wstring note;
     void enterWorkshop(){run.selectWorkshop();input.release();top=true;close=false;selected=0;note=L"Workshop: edit a route, drive it, and optionally save.";}
+    bool editPatch(TerrainPatch candidate){
+        if(!run.workshop||!run.paused||selected<5||selected>=8)return false;
+        if(!run.layout.setPatch(selected-5,candidate)){note=L"Patch refused (bounds, start, overlap or depth).";return false;}
+        run.rebuild();input.release();note=L"Fresh finite stock rebuilt.";return true;
+    }
     void edit(float x,float z,float radius){
         if(!run.workshop||!run.paused)return;
+        if(selected>=5){auto patch=run.layout.patches[selected-5];patch.x=x;patch.z=z;patch.radius=radius;editPatch(patch);return;}
         if(!run.layout.place(selected,x,z,radius)){note=L"Placement refused: keep clear of boundaries, start and other objectives.";return;}
         run.rebuild();input.release();note=L"Objective placed; native posts and fresh stock rebuilt.";
     }
@@ -285,14 +304,14 @@ struct Window{
         bool ok=out&&writeWorkshop(out,run.layout);out.close();ok=ok&&bool(out);
         if(ok)ok=MoveFileExW(temp,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
         if(!ok)DeleteFileW(temp);
-        note=ok?L"Route saved to mudlark-workshop-v1.txt (launch folder).":L"Route save failed; existing route file retained.";
+        note=ok?L"Scenario saved (launch folder).":L"Route save failed; existing route file retained.";
     }
     void open(){
         if(!run.workshop||!run.paused)return;
         std::ifstream in(std::filesystem::path(L"mudlark-workshop-v1.txt"),std::ios::binary);
         WorkshopRoute candidate;
         if(!in||!readWorkshop(in,candidate)){note=L"Route open refused: missing, invalid or unsupported file.";return;}
-        run.layout=candidate;run.rebuild();input.release();note=L"Saved route reopened with fresh native terrain.";
+        run.layout=candidate;run.rebuild();input.release();note=L"Saved scenario reopened with authored native terrain.";
     }
     double carry=0;std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
     void update(){
@@ -321,7 +340,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(my>87&&my<rc.bottom-137){
                     Projection a{int(rc.right),int(rc.bottom),true,false,{0,0,0}};
                     const float x=(mx-a.w*.5f)/a.scale(),z=(my-a.h*.50f)/a.scale();
-                    const float radius=v->run.layout.at(v->selected).radius;
+                    const float radius=v->selected<5?v->run.layout.at(v->selected).radius:v->run.layout.patches[v->selected-5].radius;
                     v->edit(x,z,radius);
                 }
             }return 0;
@@ -329,8 +348,16 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
             v->input.key(wp,true);if(!(lp&(1LL<<30))){
                 if(wp=='P'){v->enterWorkshop();return 0;}
                 if(v->run.workshop&&v->run.paused){
-                    if(wp=='J'||wp=='K'){v->selected=(v->selected+(wp=='J'?4:1))%5;return 0;}
-                    if(wp==VK_OEM_PLUS||wp==VK_ADD||wp==VK_OEM_MINUS||wp==VK_SUBTRACT){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+((wp==VK_OEM_PLUS||wp==VK_ADD)?.05f:-.05f));return 0;}
+                    if(wp=='J'||wp=='K'){v->selected=(v->selected+(wp=='J'?7:1))%8;v->note.clear();return 0;}
+                    if(wp==VK_OEM_PLUS||wp==VK_ADD||wp==VK_OEM_MINUS||wp==VK_SUBTRACT){float d=(wp==VK_OEM_PLUS||wp==VK_ADD)?.05f:-.05f;
+                        if(v->selected<5){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+d);}
+                        else{auto p=v->run.layout.patches[v->selected-5];p.radius+=d;v->editPatch(p);}return 0;}
+                    if(v->selected>=5&&(wp==VK_F6||wp==VK_OEM_4||wp==VK_OEM_6)){
+                        auto p=v->run.layout.patches[v->selected-5];
+                        if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%3);
+                        else p.layers+=wp==VK_OEM_4?-1:1;
+                        v->editPatch(p);return 0;
+                    }
                     if(wp==VK_F5){v->save();return 0;}if(wp==VK_F9){v->open();return 0;}
                 }
                 if(wp==VK_RETURN){v->run.paused=!v->run.paused;if(v->run.workshop){v->input.release();if(v->run.paused){v->top=true;v->close=false;}}}

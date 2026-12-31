@@ -105,6 +105,53 @@ int main() try {
     for(int i=0;i<10;++i)wrong.advance({1,0,false},p);
     require(wrong.next==0,"edited finish cannot skip gates");
     printf("workshop native authored scene: %zu stock, %u posts + %u survey pins relocated; no terrain changes\n",nativeCustom.pos.size(),movedPosts,movedSurvey);
+    // A real authored terrain source (no fabricated ground samples): shallow
+    // packed control vs a thicker clay mound on the same haul line.
+    WorkshopRoute custom=restored;
+    TerrainPatch clayPatch{-1.42f,-1.13f,.70f,PatchMaterial::Clay,5};
+    TerrainPatch packedPatch=clayPatch;packedPatch.material=PatchMaterial::Packed;packedPatch.layers=1;
+    require(custom.setPatch(0,clayPatch),"author actual raised wet stock");
+    auto badPatch=clayPatch;badPatch.x=start.x;
+    require(!custom.setPatch(0,badPatch)&&custom.patches[0].x==clayPatch.x,"start protection");
+    require(!custom.setPatch(1,clayPatch)&&!custom.setPatch(3,clayPatch),"overlap and index refusal");
+    badPatch=clayPatch;badPatch.layers=6;
+    require(!custom.setPatch(0,badPatch)&&custom.patches[0].layers==5,"bounded finite depth");
+    std::stringstream scenario;require(writeWorkshop(scenario,custom),"write terrain scenario");
+    WorkshopRoute reopened;require(readWorkshop(scenario,reopened),"reopen terrain scenario");
+    require(reopened.patches[0].material==PatchMaterial::Clay&&reopened.patches[0].layers==5&&
+            reopened.patches[0].radius==clayPatch.radius,"exact terrain edit roundtrip");
+    std::istringstream legacy("MUDLARK_ROUTE_1\n-2.56 -1.15 .64\n2.59 -.48 .70\n3.50 1 .67\n.41 1.20 .72\n-.16 .03 .40\n");
+    WorkshopRoute old;require(readWorkshop(legacy,old)&&old.patches[0].material==PatchMaterial::Off,"legacy route remains terrain-inert");
+    WorkshopRoute control=custom;require(control.setPatch(0,packedPatch),"matched packed control");
+    const auto raisedScene=workshopScene(reopened), packedScene=workshopScene(control), resetScene=workshopScene(reopened);
+    auto equalGrain=[](const auto& a,const auto& b){return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w;};
+    require(raisedScene.pos.size()>packedScene.pos.size()+1000&&raisedScene.phase==resetScene.phase,"actual finite stock count & deterministic reset");
+    for(size_t i=0;i<raisedScene.pos.size();++i)require(equalGrain(raisedScene.pos[i],resetScene.pos[i]),"exact fresh terrain coordinates");
+    auto pinned=[](const Scene& scene){
+        std::vector<std::pair<decltype(scene.pos)::value_type,uint32_t>> out;
+        for(size_t i=0;i<scene.pos.size();++i)if(scene.phase[i]&kFlagPinned)out.emplace_back(scene.pos[i],scene.phase[i]);
+        return out;
+    };
+    auto a=pinned(raisedScene),b=pinned(packedScene);
+    require(a.size()==b.size(),"pins unchanged");
+    for(size_t i=0;i<a.size();++i)require(equalGrain(a[i].first,b[i].first)&&a[i].second==b[i].second,"all pins exact");
+    auto samples=[](const Scene& scene){
+        std::vector<ParticleSample> out;out.reserve(scene.pos.size());
+        for(size_t i=0;i<scene.pos.size();++i){auto p=scene.pos[i];out.push_back({unsigned(i+1),{p.x,p.y,p.z},{0,0,0},p.w,scene.phase[i]&255u,0});}
+        return out;
+    };
+    const auto wetSamples=samples(raisedScene),drySamples=samples(packedScene);
+    for(auto vehicle:{Vehicle::SurveyBall,Vehicle::MarshCrawler}){
+        auto measure=[&](const auto& grains,const Trial& t){return vehicle==Vehicle::MarshCrawler?measureTracks(grains,t):measureGround(grains,t.pos,t.heading);};
+        Trial wetTrial,dryTrial;wetTrial.vehicle=dryTrial.vehicle=vehicle;
+        wetTrial.pos=dryTrial.pos={clayPatch.x,.36f,clayPatch.z};
+        const auto wet=measure(wetSamples,wetTrial),dry=measure(drySamples,dryTrial);
+        require(wet.wetFraction>.90f&&dry.wetFraction<.1f&&wet.surface>dry.surface+.08f,"actual authored start grain sampler distinguishes material and depth");
+        for(int i=0;i<40;++i){wetTrial.advance({1,0,false},p,&wet);dryTrial.advance({1,0,false},p,&dry);}
+        require(dryTrial.velocity>wetTrial.velocity,"matched sampled kinematic response");
+        printf("terrain patch vehicle %d: wet/dry %.2f/%.2f, height %.3f/%.3f, speed %.3f/%.3f\n",int(vehicle),wet.wetFraction,dry.wetFraction,wet.surface,dry.surface,wetTrial.velocity,dryTrial.velocity);
+    }
+    printf("terrain scene wet/packed stock %zu/%zu, unchanged pins %zu\n",raisedScene.pos.size(),packedScene.pos.size(),a.size());
     const Scene stepped=terrace();
     require(stepped.pos.size()>20000&&std::abs(terraceBed(0,-1.25f)-terraceBed(-4.05f,-1.25f))>.15f,"native raised terrace geometry");
     Trial uphill,downhill;uphill.course=downhill.course=Course::Terrace;

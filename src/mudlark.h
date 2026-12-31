@@ -57,11 +57,21 @@ constexpr std::array<Gate,4> benchGates{{
 }};
 inline const auto& courseGates(Course c) { return c==Course::BenchCollapse?benchGates:c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
 inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
-// Workshop starts remain Overburden terrain; editable gate/marker layout is separate
-// from the built-in records and from any live native solver state.
+// Workshop patches replace finite loose grain columns at authored starts.
+// Disabled patches are inert; later slots would be ambiguous, so overlap is refused.
+enum class PatchMaterial { Off, Packed, Clay };
+struct TerrainPatch {
+    float x=0,z=0,radius=.55f;
+    PatchMaterial material=PatchMaterial::Off;
+    int layers=3;
+    bool covers(float px,float pz)const {
+        return material!=PatchMaterial::Off && std::hypot(px-x,pz-z)<=radius;
+    }
+};
 struct WorkshopRoute {
     std::array<Gate,4> points=gates;
     Gate survey{-.16f,.03f,.4f,marker.name};
+    std::array<TerrainPatch,3> patches{{{-1.42f,-1.13f,.55f},{.95f,-.85f,.55f},{1.45f,.95f,.55f}}};
     Gate& at(unsigned i){return i==4?survey:points.at(i);}
     const Gate& at(unsigned i)const{return i==4?survey:points.at(i);}
     bool valid()const {
@@ -75,7 +85,27 @@ struct WorkshopRoute {
             for(unsigned j=0;j<i;++j)
                 if(std::hypot(g.x-at(j).x,g.z-at(j).z)<g.radius+at(j).radius+.12f)return false;
         }
+        for(unsigned i=0;i<patches.size();++i){
+            const auto& p=patches[i];
+            if(!std::isfinite(p.x)||!std::isfinite(p.z)||!std::isfinite(p.radius)||
+               p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>5||
+               int(p.material)<0||int(p.material)>2)return false;
+            const float margin=p.radius+.18f;
+            if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
+               std::hypot(p.x-start.x,p.z-start.z)<p.radius+.48f)return false;
+            if(p.material!=PatchMaterial::Off)for(unsigned j=0;j<i;++j){
+                const auto& other=patches[j];
+                if(other.material!=PatchMaterial::Off&&
+                   std::hypot(p.x-other.x,p.z-other.z)<p.radius+other.radius+.03f)return false;
+            }
+        }
         return true;
+    }
+    bool setPatch(unsigned i,const TerrainPatch& patch){
+        if(i>=patches.size())return false;
+        auto candidate=*this;candidate.patches[i]=patch;
+        if(!candidate.valid())return false;
+        *this=candidate;return true;
     }
     bool place(unsigned i,float x,float z,float r){
         if(i>4)return false;
@@ -303,7 +333,7 @@ struct CourseRecords {
     }
 };
 
-inline Scene overburden() {
+inline Scene overburden(const WorkshopRoute* layout=nullptr) {
     Scene s;
     s.boxMin={minX,0,minZ}; s.boxMax={maxX,2.1f,maxZ};
     s.substeps=20; s.matCount=6;
@@ -329,9 +359,22 @@ inline Scene overburden() {
         float road=std::abs(z+1.12f+.09f*std::sin(x*1.35f));
         const bool rubble=road>.55f && (z< -1.65f || z>1.78f);
         int layers=soft?4+(std::cos(2*x-z)>.4f):rubble?2:1;
-        for(int l=0;l<layers;++l)
-            add(x+((l&1)? .010f:0.f),grain+l*.046f,z,grain,
-                soft?1:rubble?2:0,rubble);
+        const TerrainPatch* patch=nullptr;
+        if(layout&&!rubble)for(const auto& p:layout->patches)if(p.covers(x,z)){patch=&p;break;}
+        if(!patch){
+            for(int l=0;l<layers;++l)
+                add(x+((l&1)? .010f:0.f),grain+l*.046f,z,grain,soft?1:rubble?2:0,rubble);
+        }else{
+            // Consume original column's seed sequence even when replacing its
+            // depth. Independent new seed keeps all untouched grains identical.
+            for(int l=0;l<layers;++l)rng=rng*1664525u+1013904223u;
+            int material=patch->material==PatchMaterial::Clay?1:0;
+            for(int l=0;l<patch->layers;++l){
+                s.pos.push_back({x+(l&1)*.010f,grain+l*.046f,z,grain});
+                s.vel.push_back({0,0,0,0});
+                s.phase.push_back(makePhase(material,0,unsigned((ix*193+iz*47+l*131)&65535)));
+            }
+        }
     }
     for(size_t i=0;i<gates.size();++i) {
         auto g=gates[i]; int mat=i+1==gates.size()?4:3;
@@ -346,10 +389,10 @@ inline Scene overburden() {
     return s;
 }
 
-// Native physical landmarks follow edited objectives without changing the actual
-// finite terrain census, material IDs, pins, or seed. All rounds start fresh.
+// Native physical landmarks follow edited objectives. Explicit active patches
+// change only loose terrain columns; existing pins and fresh reset are preserved.
 inline Scene workshopScene(const WorkshopRoute& route) {
-    Scene s=overburden();
+    Scene s=overburden(&route);
     for(size_t i=0;i<s.pos.size();++i){
         auto& p=s.pos[i]; const auto mat=s.phase[i]&255u;
         if(mat==3||mat==4) {
