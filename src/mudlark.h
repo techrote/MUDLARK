@@ -20,7 +20,7 @@ constexpr std::array<Gate,4> gates{{
 }};
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
-enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron };
+enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron, BenchCollapse };
 enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
 inline constexpr Vehicle nextVehicle(Vehicle v){return v==Vehicle::SurveyBall?Vehicle::RidgeBuggy:v==Vehicle::RidgeBuggy?Vehicle::MarshCrawler:Vehicle::SurveyBall;}
 struct DriveProfile {
@@ -51,7 +51,11 @@ constexpr std::array<Gate,4> spillGates{{
     {-1.86f,-.55f,.67f,"APRON"}, {2.40f,-.80f,.70f,"HAUL"},
     {3.45f,1.f,.67f,"TURN"}, {-.38f,1.23f,.72f,"FINISH"}
 }};
-inline const auto& courseGates(Course c) { return c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
+constexpr std::array<Gate,4> benchGates{{
+    {-1.60f,-.62f,.95f,"HIGH BENCH"}, {2.40f,-.80f,.70f,"HAUL"},
+    {3.45f,1.f,.67f,"TURN"}, {-.38f,1.23f,.72f,"FINISH"}
+}};
+inline const auto& courseGates(Course c) { return c==Course::BenchCollapse?benchGates:c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
 inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
 inline float frostBed(float x,float z) {
     // Actual pinned downslope support, with a shoulder ridge and smoother runout.
@@ -236,7 +240,11 @@ struct Trial {
         if(ticks>=60*75) { end=End::Timeout; return; }
         if(std::abs(velocity)<.04f) return;
         if(within(pos,courseMarker(course))) surveyed=true;
-        if(within(pos,courseGates(course)[next])) {
+        // The elevated checkpoint is valid only on sampled native terrain.
+        // No scripted collapse timer, hidden floor, or completion by passing beneath it.
+        const bool supported = course!=Course::BenchCollapse||next!=0||
+            (feedback&&feedback->samples>=8&&feedback->surface>=.21f&&pos.y>=.43f);
+        if(supported&&within(pos,courseGates(course)[next])) {
             splits[next]=ticks;
             ++next;
             if(next==int(gates.size())) end=End::Complete;
@@ -327,6 +335,40 @@ inline Scene spillApron() {
             s.pos.push_back({px+(y&1)*.010f,.078f+y*.050f,pz,grain});
             s.vel.push_back({0,0,0,0});s.phase.push_back(makePhase(0,0,unsigned((x*193+z*47+y*131)&65535)));
         }
+    }
+    return s;
+}
+// A sacrificial raised bench with a permanent adjacent inspection shoulder.
+inline Scene benchCollapse(bool held=false) {
+    Scene s=overburden();
+    s.pos.clear();s.vel.clear();s.phase.clear();
+    s.matName[0]="Unconsolidated deck";s.mat[0].friction=.48f;s.mat[0].rolling=.16f;
+    auto add=[&](float x,float y,float z,int mat,bool pin){
+        size_t i=s.pos.size();
+        s.pos.push_back({x,y,z,grain});s.vel.push_back({0,0,0,0});
+        s.phase.push_back(makePhase(mat,pin?kFlagPinned:0,unsigned((i*193+37)&65535)));
+    };
+    for(int z=0;z<82;++z)for(int x=0;x<173;++x){
+        float px=minX+.10f+x*.0518f,pz=minZ+.09f+z*.0518f;
+        add(px,grain,pz,2,true);
+        // Both lines share an access ramp. The inspection shoulder is raised
+        // with permanent support; the opposite lane has a finite loose bed.
+        if(px>-4.05f&&px<-0.70f&&pz>-1.78f&&pz<.89f){
+            float level=.285f*std::min(std::clamp((px+4.05f)/.84f,0.f,1.f),
+                                      std::clamp((-.70f-px)/.68f,0.f,1.f));
+            if(px<-3.2f||pz>-.58f){
+                for(int l=1;l<=int(level/.052f);++l)add(px,grain+l*.052f,pz,2,true);
+            }
+        }
+    }
+    // Held control changes only the pin bit of this identical stock.
+    for(int x=0;x<46;++x)for(int z=0;z<23;++z){
+        float px=-3.18f+x*.0518f,pz=-1.79f+z*.0518f;
+        for(int l=0;l<2;++l)add(px+(l&1)*.006f,.268f+l*.052f,pz,0,held);
+    }
+    for(size_t i=0;i<benchGates.size();++i){
+        auto g=benchGates[i];for(float side:{-1.f,1.f})for(int h=0;h<12;++h)
+            add(g.x,grain+h*.049f,g.z+side*(g.radius+.08f),i==3?4:3,true);
     }
     return s;
 }

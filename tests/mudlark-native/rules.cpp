@@ -146,5 +146,17 @@ int main() try {
     require(std::abs(hold.velocity)<.001f,"no support no artificial scrub drive");
     scrub.advance({1,0,true,false,true},p,&grounded);
     require(!scrub.scrubActive,"brake overrides scrub");
+    Trial elevated; elevated.course=Course::BenchCollapse;
+    elevated.pos={benchGates[0].x,.49f,benchGates[0].z};elevated.velocity=.5f;
+    auto unsupported=elevated;
+    GroundFeedback benchHigh;benchHigh.surface=.29f;benchHigh.targetY=.51f;benchHigh.samples=20;
+    GroundFeedback benchLow;benchLow.surface=.08f;benchLow.targetY=.31f;benchLow.samples=20;
+    elevated.advance({1,0,false},p,&benchHigh);unsupported.advance({1,0,false},p,&benchLow);
+    require(elevated.next==1&&unsupported.next==0,"bench gate measures live elevation");
+    auto loose=benchCollapse(),fixed=benchCollapse(true);
+    require(loose.pos.size()==fixed.pos.size(),"held bench is identical stock");
+    int stock=0;
+    for(size_t j=0;j<loose.pos.size();++j)if((loose.phase[j]&255u)==0)++stock;
+    require(stock==2116,"bench native stock census");
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}
