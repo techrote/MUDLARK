@@ -171,3 +171,7 @@ Workshop now supports Z/X bounded authored undo/redo, dirty-vs-baseline state, a
 
 ### 2026-12-31 18:27 — Stage D/E goal separation
 Selectable Race (default) and technical Survey objectives share the ordinary same controller, native scene and gates; Survey refuses FINISH until the actual marker is visited. Record history distinguishes course, profile, objective and fresh/retained terrain, so disturbed retries and re-laps cannot replace fresh bests. Full positive and missed-marker/recovery host controller test passed; actual Windows/CUDA technical play remains pending. This is a concrete objective mode and correction to record semantics, not another course or replay/simulation claim.
+
+
+### 2026-12-31 19:27 — Stage A/B Ridge Buggy arcade corner tool
+H rear-tread brake adds a distinct optional high-range handling choice: supported rear tires hold phase while forward momentum decreases and bounded steering assists the turn. The production sampler checks proximity to actual rear three-ring tread geometry (or the native floor), and movement remains kinematic. Existing roster, courses, survey and persistent terrain semantics unchanged. Source/host exact road sample and positive/negative grip-pose controls passed, no Win32/CUDA claim. Next native qualification should compare an ordinary matched turning approach with/without H and observe actual rear tread displacement/tire contact, plus offscreen/unsupported and release controls; don't require a fixed ideal route or assume force feedback.

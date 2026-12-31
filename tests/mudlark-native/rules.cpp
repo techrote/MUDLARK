@@ -255,6 +255,66 @@ int main() try {
     Trial stationary;stationary.vehicle=Vehicle::RidgeBuggy;for(int i=0;i<30;++i)stationary.advance({0,1,false},p,&flat);
     require(std::abs(stationary.heading)<.001f&&stationary.steerAngle>.4f,"steering rack rather than in-place yaw");
     printf("roster: legacy %.2f, buggy dry %.2f wet %.2f, 4 tire grips\n",ball.velocity,fast.velocity,stuck.velocity);
+    // Real produced road stock, actual roster sampler and production contact poses.
+    // This is controller/start-stock coverage, not a moving-grain/native force claim.
+    const auto roadSamples=samples(baseline);
+    Trial rolling;rolling.vehicle=Vehicle::RidgeBuggy;
+    rolling.pos={-2.f,.31f,-1.1f};
+    auto road=measureWheels(roadSamples,rolling);
+    require(road.samples>=8&&road.support>=.50f&&road.wetFraction<.80f&&road.rearTreadSample&&road.rearTreadContact>=.5f,"actual buggy road supports rear brake");
+    for(int i=0;i<28;++i)rolling.advance({1,0,false},p,&road);
+    require(rolling.velocity>.65f&&rolling.wheelTurn==rolling.rearWheelTurn,"legacy front/rear phase identical before rear brake");
+    Trial corner=rolling, rearBrake=rolling;
+    const float originalRear=rolling.rearWheelTurn;
+    Controls curl{1,.8f,false,false,false,true,true};
+    Controls normal=curl;normal.handbrake=false;
+    SimParams normalPose,brakePose;
+    for(int i=0;i<12;++i){
+        corner.advance(normal,normalPose,&road);
+        rearBrake.advance(curl,brakePose,&road);
+        require(rearBrake.handbrakeActive&&rearBrake.rearWheelTurn==originalRear,"real rear tread phase held under requested brake");
+        require(rearBrake.velocity<=rolling.velocity&&rearBrake.velocity>=0,"rear brake consumes forward speed only");
+    }
+    require(rearBrake.velocity<corner.velocity&&rearBrake.heading>corner.heading+.025f,"rear brake materially tightens ordinary steering while trading speed");
+    require(std::abs(rearBrake.wheelTurn-originalRear)>.05f,"front tread still rolls");
+    setVehiclePose(brakePose,rearBrake);
+    Trial allRolling=rearBrake;allRolling.rearWheelTurn=allRolling.wheelTurn;
+    auto heldRear=tirePose(rearBrake,2),unlockedRear=tirePose(allRolling,2);
+    auto heldFront=tirePose(rearBrake,0),unlockedFront=tirePose(allRolling,0);
+    require(brakePose.gripCount==4&&std::abs(heldRear.rotation.z-unlockedRear.rotation.z)>.01f,"native rear grip rotation changed, not mere HUD");
+    require(heldFront.rotation.z==unlockedFront.rotation.z,"front native grip unchanged by independent rear phase");
+    rearBrake.advance({1,0,false},p,&road);
+    require(!rearBrake.handbrakeActive&&rearBrake.rearWheelTurn!=originalRear,"release permits rolling again");
+    Trial parked=rolling;parked.velocity=0;
+    for(int i=0;i<40;++i)parked.advance(curl,p,&road);
+    require(parked.velocity==0&&parked.heading==rolling.heading&&parked.rearWheelTurn==rolling.rearWheelTurn,"held rear brake prevents launch and in-place spin");
+    Trial unsupportedBrake=rolling, unsupportedNormal=rolling;
+    auto unsupportedRoad=measureWheels({},rolling);
+    unsupportedBrake.advance(curl,p,&unsupportedRoad);unsupportedNormal.advance(normal,p,&unsupportedRoad);
+    require(!unsupportedBrake.handbrakeActive&&unsupportedBrake.velocity==unsupportedNormal.velocity&&unsupportedBrake.heading==unsupportedNormal.heading,"unsupported rear brake cannot add turning");
+    Trial flying=rolling;flying.pos.y=.85f;
+    auto airborneRoad=measureWheels(roadSamples,flying);
+    require(airborneRoad.rearTreadSample&&airborneRoad.rearTreadContact==0,"distant stock below airborne wheels does not qualify rear tread contact");
+    flying.advance(curl,p,&airborneRoad);require(!flying.handbrakeActive,"airborne rear brake cannot tighten turn");
+    Trial muddy=rolling;muddy.pos={clayPatch.x,.39f,clayPatch.z};
+    const auto clayRoad=measureWheels(wetSamples,muddy);
+    require(clayRoad.wetFraction>.80f,"authored clay negative witness");
+    auto muddyControl=muddy;
+    muddy.advance(curl,p,&clayRoad);muddyControl.advance(normal,p,&clayRoad);
+    require(!muddy.handbrakeActive&&muddy.velocity==muddyControl.velocity&&muddy.heading==muddyControl.heading,"deep wet stock keeps ordinary traction");
+    for(int arm=0;arm<3;++arm){
+        Trial x=rolling,y=rolling;Controls a=curl,b=normal;
+        if(arm==0){a.brake=b.brake=true;}else if(arm==1){a.lowRange=b.lowRange=true;}else{a.drive=b.drive=-1;}
+        x.advance(a,p,&road);y.advance(b,p,&road);
+        require(!x.handbrakeActive&&x.velocity==y.velocity&&x.heading==y.heading&&x.rearWheelTurn==y.rearWheelTurn,"ordinary brake, low range and reverse override");
+    }
+    for(auto v:{Vehicle::SurveyBall,Vehicle::MarshCrawler}){
+        Trial x=rolling,y=rolling;x.vehicle=y.vehicle=v;
+        x.advance(curl,p,&road);y.advance(normal,p,&road);
+        require(!x.handbrakeActive&&x.velocity==y.velocity&&x.heading==y.heading,"other roster handling unaffected");
+    }
+    printf("rear brake on original road: %u samples / %.2f support / %.2f rear contact, ordinary yaw %.3f vs rear brake %.3f, speed %.3f vs %.3f\n",
+            road.samples,road.support,road.rearTreadContact,corner.heading,rearBrake.heading,corner.velocity,rearBrake.velocity);
     Scene crawler=baseline;addVehicle(crawler,Vehicle::MarshCrawler,Course::Overburden);
     require(crawler.grips.size()==8&&crawler.pos.size()==baseline.pos.size()+120,"eight native tread pads");
     Trial skid;skid.vehicle=Vehicle::MarshCrawler;

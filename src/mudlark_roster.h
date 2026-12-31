@@ -20,7 +20,7 @@ inline Pose tirePose(const Trial& t,int i){
     Vec3 pos{t.pos.x+c*longitudinal-s*lateral,
              t.pos.y-v.wheelDrop+longitudinal*std::tan(t.pitch)+lateral*std::tan(t.roll),
              t.pos.z+s*longitudinal+c*lateral};
-    return {pos,quatMultiply(yawQuat(t.heading+(i<2?t.steerAngle:0.f)),rollQuat(t.wheelTurn)),0};
+    return {pos,quatMultiply(yawQuat(t.heading+(i<2?t.steerAngle:0.f)),rollQuat(i<2?t.wheelTurn:t.rearWheelTurn)),0};
 }
 constexpr int trackPadCount=8, grainsPerPad=15;
 inline Pose trackPose(const Trial& t,int i){
@@ -77,6 +77,10 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
     // and bank samples use the actual material rather than authored height maps.
     float top[wheelCount][9]{},forward[wheelCount][9]{},backward[wheelCount][9]{};
     unsigned count[wheelCount]{},wet=0,total=0;
+    bool rearTouch[2]{};
+    if(t.vehicle==Vehicle::RidgeBuggy){
+        for(int i=2;i<4;++i)rearTouch[i-2]=poses[i].center.y-v.wheelRadius<=.012f;
+    }
     const float reach=t.vehicle==Vehicle::MarshCrawler?.20f:.13f, offset=.16f;
     const float c=std::cos(t.heading),s=std::sin(t.heading);
     auto bin=[&](float x,float z){return std::clamp(int((x+reach)/(2*reach)*3),0,2)+3*std::clamp(int((z+reach)/(2*reach)*3),0,2);};
@@ -87,6 +91,22 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
             if(p.position.y>q.y+.10f)continue;
             const float dx=p.position.x-q.x,dz=p.position.z-q.z,y=p.position.y+p.radius;
             float x=dx*c+dz*s,z=dz*c-dx*s;
+            // Match the actual 18 x 3 rear ring geometry used by addVehicle.
+            // Only near underside neighbours qualify, not a distant occupied bed.
+            if(t.vehicle==Vehicle::RidgeBuggy&&i>=2&&!rearTouch[i-2]){
+                const float ay=p.position.y-q.y, ring=v.wheelRadius-tireGrain;
+                const float reachContact=tireGrain+p.radius+.016f;
+                if(ay<=.020f&&std::abs(x)<=v.wheelRadius+p.radius+.02f&&
+                   std::abs(z)<=.044f+reachContact&&std::abs(std::hypot(x,ay)-ring)<=reachContact){
+                    const float around=std::atan2(ay,x)+t.rearWheelTurn;
+                    constexpr float step=6.2831853f/18.f;
+                    for(int band=-1;band<=1;++band){
+                        const float angle=std::round((around-band*.11f)/step)*step+band*.11f-t.rearWheelTurn;
+                        const float lx=x-ring*std::cos(angle),ly=ay-ring*std::sin(angle),lz=z-band*.044f;
+                        if(lx*lx+ly*ly+lz*lz<=reachContact*reachContact)rearTouch[i-2]=true;
+                    }
+                }
+            }
             if(x*x+z*z<=reach*reach){top[i][bin(x,z)]=std::max(top[i][bin(x,z)],y);++count[i];++total;wet+=p.material==1;}
             for(int dir:{-1,1}){
                 const float f=x-dir*offset;
@@ -109,7 +129,10 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
     const float pitch=std::clamp(std::atan(((h[0]+h[1])-(h[2]+h[3]))/(2*v.wheelbase)),-.30f,.30f);
     const float roll=std::clamp(std::atan(((h[1]+h[3])-(h[0]+h[2]))/(4*v.halfTrack)),-.30f,.30f);
     float y=v.wheelRadius+v.wheelDrop+surface-.019f-.055f*moisture;
-    return {std::clamp(y,v.wheelRadius+v.wheelDrop,.70f),moisture,surface,total,std::tan(pitch),std::max(0.f,front),std::max(0.f,rear),pitch,roll,float(supported)/wheelCount};
+    GroundFeedback g{std::clamp(y,v.wheelRadius+v.wheelDrop,.70f),moisture,surface,total,std::tan(pitch),std::max(0.f,front),std::max(0.f,rear),pitch,roll,float(supported)/wheelCount};
+    g.rearTreadSample=t.vehicle==Vehicle::RidgeBuggy;
+    g.rearTreadContact=(float(rearTouch[0])+float(rearTouch[1]))*.5f;
+    return g;
 }
 // Side lanes cover the full projected tread footprint, including the centre
 // between the four old virtual wheel sampling points. Count each grain once.

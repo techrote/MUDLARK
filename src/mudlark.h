@@ -171,9 +171,9 @@ inline bool within(Vec3 p, Gate g) {
 
 struct Controls {
     float drive=0, steer=0; // [-1,1]
-    bool brake=false, lowRange=false, scrub=false, scrubSpin=true;
+    bool brake=false, lowRange=false, scrub=false, scrubSpin=true, handbrake=false;
 };
-struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; float leftContact=0,rightContact=0; bool contactSample=false; float frontObstruction=0,rearObstruction=0; };
+struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; float leftContact=0,rightContact=0; bool contactSample=false; float frontObstruction=0,rearObstruction=0; float rearTreadContact=0; bool rearTreadSample=false; };
 // Actual sampled clearance affects the kinematic drive policy, not a chassis force solve.
 inline float obstructionScale(const GroundFeedback& g,float drive,bool lowRange){
     return 1.f-(lowRange?.65f:.96f)*std::clamp(drive<0?g.rearObstruction:g.frontObstruction,0.f,1.f);
@@ -198,7 +198,8 @@ struct Trial {
     const std::array<Gate,4>& activeGates()const{return workshop?route.points:courseGates(course);}
     Gate activeMarker()const{return workshop?route.survey:courseMarker(course);}
     Vehicle vehicle=Vehicle::SurveyBall;
-    float pitch=0,roll=0,wheelTurn=0,steerAngle=0;
+    float pitch=0,roll=0,wheelTurn=0,rearWheelTurn=0,steerAngle=0;
+    bool handbrakeActive=false;
     float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0; bool scrubActive=false;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
@@ -242,7 +243,7 @@ struct Trial {
             else desired*=1.f-.75f*rim;
         }
         const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
-        scrubActive=false;
+        scrubActive=false;handbrakeActive=false;
         if(vehicle==Vehicle::MarshCrawler){
             float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;
             float cap=controls.lowRange?v.lowSpeed:v.highSpeed-v.wetSpeedLoss*drag;
@@ -300,17 +301,29 @@ struct Trial {
                 else target*=1.f-.83f*rim;
             }
             target*=clearance;
-            if(controls.brake)target=0;
+            // Arcade rear-tread brake: only a supported buggy in high
+            // range can trade forward momentum for a tighter turn. Holding it at rest prevents launch. No in-place spin,
+            // free acceleration or unmeasured torque/impulse is asserted.
+            handbrakeActive=controls.handbrake&&!controls.brake&&!controls.lowRange
+                &&controls.drive>=0.f&&velocity>=0.f&&feedback
+                &&feedback->rearTreadSample&&feedback->rearTreadContact>=.5f
+                &&feedback->samples>=8&&support>=.50f&&drag<.80f;
+            if(controls.brake||handbrakeActive)target=0;
             const float acceleration=(controls.lowRange?v.accel*1.12f:v.accel)*grip;
-            const float delta=(controls.brake?v.brake*grip:acceleration)*stepTime;
+            const float delta=(controls.brake?v.brake*grip:handbrakeActive?3.0f*grip:acceleration)*stepTime;
             velocity+=std::clamp(target-velocity,-delta,delta);
             // Rack steering changes at a bounded rate. Forward speed and traction
             // drive yaw; unlike the sphere, turning in place is unavailable.
             const float wanted=controls.steer*.60f;
             steerAngle+=std::clamp(wanted-steerAngle,-2.8f*stepTime,2.8f*stepTime);
-            const float yaw=std::clamp(velocity*std::tan(steerAngle)/v.wheelbase,-v.yaw,v.yaw)*grip;
+            const bool tightTurn=handbrakeActive&&velocity>.65f;
+            const float turnGain=tightTurn?1.85f:1.f;
+            const float yaw=std::clamp(turnGain*velocity*std::tan(steerAngle)/v.wheelbase,
+                -v.yaw*(tightTurn?1.35f:1.f),v.yaw*(tightTurn?1.35f:1.f))*grip;
             heading=std::remainder(heading+yaw*stepTime,6.2831853f);
-            wheelTurn=std::remainder(wheelTurn+velocity*stepTime/v.wheelRadius,6.2831853f);
+            const float treadStep=velocity*stepTime/v.wheelRadius;
+            wheelTurn=std::remainder(wheelTurn+treadStep,6.2831853f);
+            if(!handbrakeActive)rearWheelTurn=std::remainder(rearWheelTurn+treadStep,6.2831853f);
             if(feedback){
                 pitch+=std::clamp(feedback->pitch-pitch,-.025f,.025f);
                 roll+=std::clamp(feedback->roll-roll,-.025f,.025f);

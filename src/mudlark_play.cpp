@@ -259,7 +259,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     b.text(18,10,r.workshop?L"MUDLARK / TERRAIN WORKSHOP (UNSCORED)":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     if(!r.workshop)b.text(std::max(w-264,20),11,
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
-    b.text(18,42,r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub (crawler)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub (crawler)   Tab View   C Close   M Goal",RGB(165,190,190),15);
+    b.text(18,42,r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Z/X Undo/Redo  9 Sample":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
@@ -289,18 +289,18 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(record&&!r.workshop)b.text(std::max(w-264,20),y+111,(r.newBest?L"NEW BEST  ":L"SESSION BEST  ")+decimal(record*stepTime)+L"s",RGB(101,230,170),14,FW_BOLD);
     int bx=std::max(w-264,20);b.text(bx,y+10,L"SPEED "+decimal(std::abs(r.trial.velocity),2)+L" m/s",RGB(180,223,223),16,FW_BOLD);
     b.text(bx,y+37,(r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
-    b.text(bx,y+84,(r.trial.scrubActive?L"SCRUB  ":r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
+    b.text(bx,y+84,(r.trial.handbrakeActive?L"REAR BRAKE  ":r.trial.scrubActive?L"SCRUB  ":r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
     if(r.course==Course::BenchCollapse)b.text(bx,y+63,r.trial.next?L"HIGH BENCH CLEARED":(r.ground.samples>=8&&r.ground.surface>=.21f&&r.trial.pos.y>=.43f?L"SUPPORT OK":L"LOW SUPPORT / SHOULDER"),r.trial.next?RGB(101,230,170):RGB(250,194,100),13,FW_BOLD);else if(r.course==Course::SpillApron)b.text(bx,y+63,L"Spoil F "+decimal(r.ground.frontObstruction*100,0)+L"% / R "+decimal(r.ground.rearObstruction*100,0)+L"%",RGB(176,201,204),13);else if(r.vehicle==Vehicle::MarshCrawler)b.text(bx,y+63,L"Clay/Pad L "+decimal(r.ground.leftWet*100,0)+L"%/"+decimal(r.ground.leftContact*4,0)+L" R "+decimal(r.ground.rightWet*100,0)+L"%/"+decimal(r.ground.rightContact*4,0),RGB(176,201,204),13); else if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
     else { b.fill(bx,y+62,220,6,RGB(49,58,60));b.fill(bx,y+62,int(220*r.ground.wetFraction),6,RGB(151,92,49)); }
 }
 struct Input{
-    bool up=false,down=false,left=false,right=false,brake=false,scrub=false;
+    bool up=false,down=false,left=false,right=false,brake=false,scrub=false,handbrake=false;
     void release(){*this={};}
     void key(WPARAM k,bool held){
         switch(k){case 'W':case VK_UP:up=held;break;case 'S':case VK_DOWN:down=held;break;
-        case 'A':case VK_LEFT:left=held;break;case 'D':case VK_RIGHT:right=held;break;case VK_SPACE:brake=held;break;case 'B':scrub=held;break;}
+        case 'A':case VK_LEFT:left=held;break;case 'D':case VK_RIGHT:right=held;break;case VK_SPACE:brake=held;break;case 'B':scrub=held;break;case 'H':handbrake=held;break;}
     }
-    Controls controls()const{return{float(up)-float(down),float(right)-float(left),brake,false,scrub};}
+    Controls controls()const{return{float(up)-float(down),float(right)-float(left),brake,false,scrub,true,handbrake};}
 };
 struct Window{
     Run run;Input input; bool top=false,close=false;
