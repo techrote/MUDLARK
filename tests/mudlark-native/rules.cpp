@@ -321,6 +321,30 @@ int main() try {
     auto faster=finish;faster.ticks=380;faster.splits[3]=380;
     require(records.finish(faster)&&records.time(finish.course,finish.vehicle)==380,"faster finish improves record");
     require(records.time(Course::Terrace,finish.vehicle)==0&&records.time(finish.course,Vehicle::RidgeBuggy)==0,"records isolated by course and vehicle");
+    const auto bankSample=bankSurveySample();
+    require(bankSample.valid()&&bankSample.points[1].x==2.33f&&bankSample.survey.x==-1.22f&&bankSample.patches[0].shape==PatchProfile::RiseEast,"playable Bank Survey template");
+    const auto sampleScene=workshopScene(bankSample);
+    require(sampleScene.pos.size()!=baseline.pos.size(),"sample native loose stock differs");
+    // Exercise the actual saved example against native authored start-stock
+    // samples (controller and sampling only; no CPU simulation of moving grains).
+    Trial sampleRun;sampleRun.workshop=true;sampleRun.route=bankSample;
+    evidence::Drive samplePilot(true);
+    samplePilot.route={bankSample.points[0],bankSample.survey,bankSample.points[1],bankSample.points[2],bankSample.points[3]};
+    const auto sampleParticles=samples(sampleScene);
+    unsigned sampledBankTicks=0;float sampleWet=0;
+    while(sampleRun.end==End::Running){
+        auto f=measureGround(sampleParticles,sampleRun.pos,sampleRun.heading);
+        if(bankSample.patches[0].covers(sampleRun.pos.x,sampleRun.pos.z)){++sampledBankTicks;sampleWet=std::max(sampleWet,f.wetFraction);}
+        sampleRun.advance(samplePilot.input(sampleRun),p,&f);
+    }
+    printf("Bank Survey sample controller: %d ticks, %d gates, survey %d, %u bank ticks, clay %.2f\n",sampleRun.ticks,sampleRun.next,sampleRun.surveyed,sampledBankTicks,sampleWet);
+    require(sampleRun.end==End::Complete&&sampleRun.next==4&&sampleRun.surveyed&&sampledBankTicks>0&&sampleWet>.4f,"sample full route with native authored static stock sampling");
+    CourseRecords sampleScores;
+    require(!sampleScores.finish(sampleRun)&&sampleScores.time(Course::Overburden,sampleRun.vehicle)==0,"sample remains unscored");
+    WorkshopHistory sampleHistory;
+    require(sampleHistory.apply(bankSample)&&sampleHistory.dirty()&&sampleHistory.canUndo(),"sample is ordinary undoable edit");
+    require(!sampleHistory.apply(bankSample)&&sampleHistory.undo()&&sameWorkshop(sampleHistory.current(),WorkshopRoute{}),"sample no-op and undo");
+    require(sampleHistory.redo()&&sameWorkshop(sampleHistory.current(),bankSample),"sample redo");
     WorkshopHistory hist;WorkshopRoute initialHistory=hist.current();
     auto variant=initialHistory;require(variant.setPatch(0,TerrainPatch{-1.42f,-1.13f,.7f,PatchMaterial::Clay,5,PatchProfile::RiseEast}),"history patch valid");
     require(!hist.dirty()&&!hist.canUndo()&&!hist.canRedo(),"history baseline");

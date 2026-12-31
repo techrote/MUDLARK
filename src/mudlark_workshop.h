@@ -7,9 +7,21 @@
 #include <locale>
 #include <ostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 namespace mudlark {
+// A playable starting recipe, editable through the existing workshop. It is
+// unscored and never silently writes a user's saved route.
+inline WorkshopRoute bankSurveySample(){
+    WorkshopRoute sample;
+    if(!sample.place(4,-1.22f,-1.13f,.42f) ||
+       !sample.place(1,2.33f,-.72f,.70f) ||
+       !sample.setPatch(0,{-1.42f,-1.13f,.70f,PatchMaterial::Clay,5,PatchProfile::RiseEast}))
+        throw std::logic_error("invalid Bank Survey example");
+    return sample;
+}
+
 inline bool writeWorkshop(std::ostream& stream,const WorkshopRoute& route){
     if(!route.valid())return false;
     std::ostringstream out;out.imbue(std::locale::classic());
