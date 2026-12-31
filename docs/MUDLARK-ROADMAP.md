@@ -163,3 +163,7 @@ Terrain patches now support Flat plus four rising profiles, selected with F7. Th
 ### 15:27 checkpoint - Stage E native editor/graded bank
 
 DevRig SM75 passed the targeted graded clay bank encounter and exact reset for Survey Ball and Marsh Crawler. Both actually encounter clay and a sampled front lip after 65 stationary settle ticks, and change finite stock versus matched idle. The actual Windows editor edit/save/reopen methods preserve the authored graded recipe and refuse invalid edits, with offscreen GDI captures. Existing saved layout protection separately passed. Stage E is not fully complete: actual foreground keyboard/mouse authoring and full sustained edited-course traversal with live material remain unqualified. Prioritize a consequential saved scenario/progression workflow or actual interactive authoring when available; don't repeat the same bank census.
+
+### 16:27 checkpoint - Stage E native recipe recovery ergonomics
+
+Workshop now supports Z/X bounded authored undo/redo, dirty-vs-baseline state, and undo of loading a different saved recipe. Invalid/no-op edits preserve redo; deliberate branch edits replace it; built-in trial and vehicle controls stay separate. Native DevRig editor-method witness verified actual particle positions/material/IDs through undo/redo/save/open and selected crawler profile; host tests verify history capacity and invalid/no-op behavior. No live snapshots or scores are included. Stage E remains open for full edited-course native traversal and ordinary foreground authoring when available.

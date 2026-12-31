@@ -249,7 +249,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
     b.text(18,10,r.workshop?L"MUDLARK / TERRAIN WORKSHOP (UNSCORED)":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     b.text(18,42,L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub (crawler)   Tab Overhead   C Close",RGB(165,190,190),15);
-    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Enter":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   P Workshop   Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Z/X Undo/Redo":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R  Fresh   T  Retry   P Workshop   Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -293,18 +293,29 @@ struct Input{
 };
 struct Window{
     Run run;Input input; bool top=false,close=false;
-    unsigned selected=0;std::wstring note;
+    unsigned selected=0;std::wstring note;WorkshopHistory history;
+    std::wstring displayNote()const{return std::wstring(history.dirty()?L"UNSAVED | ":L"BASELINE | ")+(history.canUndo()?L"Z Undo ":L"")+(history.canRedo()?L"X Redo | ":L"| ")+note;}
+    void restoreRecipe(){run.layout=history.current();run.rebuild();input.release();}
+    void stepHistory(bool forward){
+        if(!run.workshop||!run.paused)return;
+        if(forward?history.redo():history.undo()){restoreRecipe();note=forward?L"Redo: fresh authored stock.":L"Undo: fresh authored stock.";}
+        else note=forward?L"No redo available.":L"No undo available.";
+    }
     void enterWorkshop(){run.selectWorkshop();input.release();top=true;close=false;selected=0;note=L"Workshop: edit a route, drive it, and optionally save.";}
     bool editPatch(TerrainPatch candidate){
         if(!run.workshop||!run.paused||selected<5||selected>=8)return false;
-        if(!run.layout.setPatch(selected-5,candidate)){note=L"Patch refused (bounds, start, overlap or depth).";return false;}
-        run.rebuild();input.release();note=L"Fresh finite stock rebuilt.";return true;
+        auto next=run.layout;
+        if(!next.setPatch(selected-5,candidate)){note=L"Patch refused (bounds, start, overlap or depth).";return false;}
+        if(!history.apply(next)){note=L"Patch unchanged.";return false;}
+        restoreRecipe();note=L"Fresh finite stock rebuilt.";return true;
     }
     void edit(float x,float z,float radius){
         if(!run.workshop||!run.paused)return;
         if(selected>=5){auto patch=run.layout.patches[selected-5];patch.x=x;patch.z=z;patch.radius=radius;editPatch(patch);return;}
-        if(!run.layout.place(selected,x,z,radius)){note=L"Placement refused: keep clear of boundaries, start and other objectives.";return;}
-        run.rebuild();input.release();note=L"Objective placed; native posts and fresh stock rebuilt.";
+        auto next=run.layout;
+        if(!next.place(selected,x,z,radius)){note=L"Placement refused: keep clear of boundaries, start and other objectives.";return;}
+        if(!history.apply(next)){note=L"Objective unchanged.";return;}
+        restoreRecipe();note=L"Objective placed; native posts and fresh stock rebuilt.";
     }
     void save(){
         if(!run.workshop||!run.paused)return;
@@ -313,6 +324,7 @@ struct Window{
         bool ok=out&&writeWorkshop(out,run.layout);out.close();ok=ok&&bool(out);
         if(ok)ok=MoveFileExW(temp,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
         if(!ok)DeleteFileW(temp);
+        if(ok)history.markSaved();
         note=ok?L"Scenario saved (launch folder).":L"Route save failed; existing route file retained.";
     }
     void open(){
@@ -320,7 +332,7 @@ struct Window{
         std::ifstream in(std::filesystem::path(L"mudlark-workshop-v1.txt"),std::ios::binary);
         WorkshopRoute candidate;
         if(!in||!readWorkshop(in,candidate)){note=L"Route open refused: missing, invalid or unsupported file.";return;}
-        run.layout=candidate;run.rebuild();input.release();note=L"Saved scenario reopened with authored native terrain.";
+        history.apply(candidate);history.markSaved();restoreRecipe();note=L"Saved scenario reopened with authored native terrain.";
     }
     double carry=0;std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
     void update(){
@@ -337,7 +349,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{
             RECT rc{};GetClientRect(wnd,&rc);PAINTSTRUCT ps{};HDC target=BeginPaint(wnd,&ps);
-            if(rc.right>=700&&rc.bottom>=500){Bitmap b(rc.right,rc.bottom);render(b,v->run,v->top,v->close,v->selected,v->note);BitBlt(target,0,0,b.w,b.h,b.dc,0,0,SRCCOPY);}
+            if(rc.right>=700&&rc.bottom>=500){Bitmap b(rc.right,rc.bottom);render(b,v->run,v->top,v->close,v->selected,v->run.workshop?v->displayNote():v->note);BitBlt(target,0,0,b.w,b.h,b.dc,0,0,SRCCOPY);}
             EndPaint(wnd,&ps);return 0;
         }
         case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={920,620};return 0;
@@ -357,6 +369,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
             v->input.key(wp,true);if(!(lp&(1LL<<30))){
                 if(wp=='P'){v->enterWorkshop();return 0;}
                 if(v->run.workshop&&v->run.paused){
+                    if(wp=='Z'||wp=='X'){v->stepHistory(wp=='X');return 0;}
                     if(wp=='J'||wp=='K'){v->selected=(v->selected+(wp=='J'?7:1))%8;v->note.clear();return 0;}
                     if(wp==VK_OEM_PLUS||wp==VK_ADD||wp==VK_OEM_MINUS||wp==VK_SUBTRACT){float d=(wp==VK_OEM_PLUS||wp==VK_ADD)?.05f:-.05f;
                         if(v->selected<5){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+d);}
@@ -615,6 +628,42 @@ int rutScrubWitness(){
     };
     auto control=run(false),scrub=run(true);
     return scrub.contact>20&&scrub.moving>control.moving&&scrub.movedLip>control.movedLip&&scrub.retreat>.15f&&!control.bad&&!scrub.bad?0:79;
+}
+int workshopHistoryWitness(){
+    if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
+    setFatalQuiet(true); Window w;Bitmap bmp(1280,820);
+    std::ofstream log("mudlark-history-witness.txt");
+    auto require=[](bool p,const char* why){if(!p)throw std::runtime_error(why);};
+    auto equal=[](const auto& a,const auto& b){
+        if(a.size()!=b.size())return false;
+        for(size_t i=0;i<a.size();++i)if(a[i].id!=b[i].id||a[i].material!=b[i].material||
+            std::abs(a[i].position.x-b[i].position.x)+std::abs(a[i].position.y-b[i].position.y)+std::abs(a[i].position.z-b[i].position.z)>1e-6f)return false;
+        return true;
+    };
+    w.enterWorkshop();auto base=w.run.initial;w.selected=5;
+    TerrainPatch clay{-1.42f,-1.13f,.7f,PatchMaterial::Clay,5,PatchProfile::RiseEast};
+    require(w.editPatch(clay)&&w.history.dirty(),"first edit");auto changed=w.run.initial;
+    w.save();require(!w.history.dirty()&&w.history.canUndo(),"saved recipe");
+    w.selected=1;w.edit(2.4f,-.8f,.7f);
+    require(w.history.dirty()&&w.history.canUndo(),"second edit");auto moved=w.run.initial;
+    require(!equal(changed,moved),"relocated actual stock");
+    w.stepHistory(false);require(equal(changed,w.run.initial)&&!w.history.dirty()&&w.history.canRedo(),"undo restored saved stock");
+    w.stepHistory(false);require(equal(base,w.run.initial)&&w.history.dirty(),"undo restored baseline");
+    w.stepHistory(true);require(equal(changed,w.run.initial)&&!w.history.dirty(),"redo saved stock");
+    w.stepHistory(true);require(equal(moved,w.run.initial)&&w.history.dirty(),"redo moved stock");
+    w.open();require(equal(changed,w.run.initial)&&!w.history.dirty(),"open saved stock");
+    w.stepHistory(false);require(equal(moved,w.run.initial)&&w.history.dirty(),"undo open recovered edited stock");
+    w.selected=5;auto invalid=clay;invalid.layers=8;
+    require(!w.editPatch(invalid)&&w.history.canRedo()&&equal(moved,w.run.initial),"invalid edit preserves redo and stock");
+    clay.shape=PatchProfile::RiseWest;require(w.editPatch(clay)&&!w.history.canRedo(),"branch discards redo");
+    w.run.selectVehicle(Vehicle::MarshCrawler);auto crawler=w.run.initial;
+    w.stepHistory(false);w.stepHistory(true);require(equal(crawler,w.run.initial),"vehicle profile remains through undo redo");
+    w.run.paused=false;w.stepHistory(false);require(equal(crawler,w.run.initial)&&w.history.dirty(),"running history refused");
+    w.run.paused=true;
+    render(bmp,w.run,true,false,w.selected,w.displayNote());require(bmp.save("history-editor.bmp"),"capture");
+    log<<"base "<<base.size()<<" clay "<<changed.size()<<" moved "<<moved.size()<<" crawler "<<crawler.size()
+       <<" exact-stock undo/redo/open, redo branch, refused invalid/running, profile preservation passed\n";
+    return 0;
 }
 int workshopBankWitness(){
     // Use the actual editor persistence path, but never replace an existing route.
@@ -1142,6 +1191,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--workshop-history-witness")return workshopHistoryWitness();
     if(std::wstring(args)==L"--workshop-bank-witness")return workshopBankWitness();
     if(std::wstring(args)==L"--bench-recovery-witness")return benchRecoveryWitness();
     if(std::wstring(args)==L"--bench-witness")return benchWitness();
@@ -1162,4 +1212,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}

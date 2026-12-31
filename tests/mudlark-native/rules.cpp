@@ -321,5 +321,21 @@ int main() try {
     auto faster=finish;faster.ticks=380;faster.splits[3]=380;
     require(records.finish(faster)&&records.time(finish.course,finish.vehicle)==380,"faster finish improves record");
     require(records.time(Course::Terrace,finish.vehicle)==0&&records.time(finish.course,Vehicle::RidgeBuggy)==0,"records isolated by course and vehicle");
+    WorkshopHistory hist;WorkshopRoute initialHistory=hist.current();
+    auto variant=initialHistory;require(variant.setPatch(0,TerrainPatch{-1.42f,-1.13f,.7f,PatchMaterial::Clay,5,PatchProfile::RiseEast}),"history patch valid");
+    require(!hist.dirty()&&!hist.canUndo()&&!hist.canRedo(),"history baseline");
+    require(hist.apply(variant)&&hist.dirty()&&hist.canUndo(),"history edit");
+    hist.markSaved();require(!hist.dirty(),"history save");
+    require(hist.undo()&&hist.dirty()&&sameWorkshop(hist.current(),initialHistory),"history undo exact");
+    require(hist.redo()&&!hist.dirty()&&sameWorkshop(hist.current(),variant),"history redo exact");
+    require(!hist.apply(variant)&&!hist.dirty(),"history no-op");
+    require(hist.undo(),"history branch point");
+    auto malformed=variant;malformed.patches[0].layers=8;
+    require(!hist.apply(malformed)&&hist.canRedo(),"invalid edit preserves redo");
+    variant.patches[0].shape=PatchProfile::RiseWest;
+    require(hist.apply(variant)&&!hist.canRedo()&&hist.dirty(),"history branch");
+    for(int i=0;i<40;++i){variant.patches[0].shape=i%2?PatchProfile::RiseEast:PatchProfile::RiseNorth;require(hist.apply(variant),"bounded history edit");}
+    unsigned undoCount=0;while(hist.undo())++undoCount;
+    require(undoCount==32,"history bounded to 32 undo steps");
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

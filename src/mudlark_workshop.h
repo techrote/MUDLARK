@@ -8,6 +8,7 @@
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <vector>
 namespace mudlark {
 inline bool writeWorkshop(std::ostream& stream,const WorkshopRoute& route){
     if(!route.valid())return false;
@@ -17,6 +18,40 @@ inline bool writeWorkshop(std::ostream& stream,const WorkshopRoute& route){
     for(const auto& p:route.patches)out<<p.x<<" "<<p.z<<" "<<p.radius<<" "<<int(p.material)<<" "<<p.layers<<" "<<int(p.shape)<<"\n";
     stream<<out.str();return bool(stream);
 }
+// History stores authored recipes only, never live solver state or results.
+inline bool sameWorkshop(const WorkshopRoute& a,const WorkshopRoute& b){
+    for(unsigned i=0;i<5;++i){
+        const auto& x=a.at(i);const auto& y=b.at(i);
+        if(x.x!=y.x||x.z!=y.z||x.radius!=y.radius)return false;
+    }
+    for(unsigned i=0;i<a.patches.size();++i){
+        const auto& x=a.patches[i];const auto& y=b.patches[i];
+        if(x.x!=y.x||x.z!=y.z||x.radius!=y.radius||x.material!=y.material||x.layers!=y.layers||x.shape!=y.shape)return false;
+    }
+    return true;
+}
+class WorkshopHistory {
+    static constexpr size_t capacity=33;
+    std::vector<WorkshopRoute> states{WorkshopRoute{}};
+    size_t cursor=0;
+    WorkshopRoute saved{};
+public:
+    bool canUndo()const{return cursor>0;}
+    bool canRedo()const{return cursor+1<states.size();}
+    bool dirty()const{return !sameWorkshop(states[cursor],saved);}
+    const WorkshopRoute& current()const{return states[cursor];}
+    bool apply(const WorkshopRoute& candidate){
+        if(!candidate.valid()||sameWorkshop(candidate,current()))return false;
+        states.resize(cursor+1);
+        states.push_back(candidate);
+        if(states.size()>capacity)states.erase(states.begin());
+        cursor=states.size()-1;
+        return true;
+    }
+    bool undo(){if(!canUndo())return false;--cursor;return true;}
+    bool redo(){if(!canRedo())return false;++cursor;return true;}
+    void markSaved(){saved=current();}
+};
 inline bool readWorkshop(std::istream& stream,WorkshopRoute& route){
     // Read at most 1024 bytes; malformed/truncated/extra data leaves the current
     // layout untouched. Names and order are fixed by the design, not file input.
