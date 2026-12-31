@@ -117,13 +117,13 @@ int main() try {
             "reject boundary/wet/goal/invalid facing transactionally");
     TerrainPatch onStart{spawn.spawnX,spawn.spawnZ,.55f,PatchMaterial::Clay,3};
     require(!spawn.setPatch(0,onStart)&&sameWorkshop(spawn,savedStart),"active patch cannot overlap authored start");
-    std::stringstream spawnFile;require(writeWorkshop(spawnFile,spawn),"write v4 start");
-    require(spawnFile.str().starts_with("MUDLARK_ROUTE_4\n"),"version 4");
-    WorkshopRoute spawnRead;require(readWorkshop(spawnFile,spawnRead)&&sameWorkshop(spawnRead,spawn),"v4 pose roundtrip");
+    std::stringstream spawnFile;require(writeWorkshop(spawnFile,spawn),"write v5 start");
+    require(spawnFile.str().starts_with("MUDLARK_ROUTE_5\n"),"version 5");
+    WorkshopRoute spawnRead;require(readWorkshop(spawnFile,spawnRead)&&sameWorkshop(spawnRead,spawn),"v5 pose roundtrip");
     std::istringstream legacyStart("MUDLARK_ROUTE_3\n-2.56 -1.15 .64\n2.59 -.48 .70\n3.50 1 .67\n.41 1.20 .72\n-.16 .03 .4\n-1.42 -1.13 .55 0 3 0\n.95 -.85 .55 0 3 0\n1.45 .95 .55 0 3 0\n");
     WorkshopRoute older;require(readWorkshop(legacyStart,older)&&older.defaultSpawn(),"v3 original pose compatibility");
     auto malformedPose=spawnFile.str();malformedPose.replace(malformedPose.rfind('6'),1,"8");
-    std::istringstream malformedStart(malformedPose);require(!readWorkshop(malformedStart,spawnRead)&&sameWorkshop(spawnRead,spawn),"malformed v4 transactional");
+    std::istringstream malformedStart(malformedPose);require(!readWorkshop(malformedStart,spawnRead)&&sameWorkshop(spawnRead,spawn),"malformed v5 pose transactional");
     WorkshopHistory spawnHistory;require(spawnHistory.apply(spawn)&&spawnHistory.dirty(),"start in history");
     spawnHistory.markSaved();require(spawnHistory.undo()&&spawnHistory.current().defaultSpawn()&&spawnHistory.dirty(),"undo start");
     require(spawnHistory.redo()&&sameWorkshop(spawnHistory.current(),spawn)&&!spawnHistory.dirty(),"redo start");
@@ -471,7 +471,7 @@ int main() try {
     auto forged=survey;forged.surveyed=false;
     require(!goalRecords.finish(forged),"reject unsurveyed technical completion");
     Trial workshopGoal;workshopGoal.workshop=true;
-    require(!workshopGoal.chooseGoal(TrialGoal::Survey),"workshop stays unscored optional");
+    require(!workshopGoal.chooseGoal(TrialGoal::Survey),"workshop goal cannot be changed during trial");
     require(goalRecords.time(survey.course,survey.vehicle,TrialGoal::Survey,true)==0,"survey retained best independent");
     printf("fresh race %d ticks; technical road refused then marker+finish %d ticks; retained best %d ticks\n",race.ticks,survey.ticks,retained.ticks);
     const auto bankSample=bankSurveySample();
@@ -498,6 +498,94 @@ int main() try {
     require(sampleHistory.apply(bankSample)&&sampleHistory.dirty()&&sampleHistory.canUndo(),"sample is ordinary undoable edit");
     require(!sampleHistory.apply(bankSample)&&sampleHistory.undo()&&sameWorkshop(sampleHistory.current(),WorkshopRoute{}),"sample no-op and undo");
     require(sampleHistory.redo()&&sameWorkshop(sampleHistory.current(),bankSample),"sample redo");
+    // Author a mandatory FIELD inspection, distinct from the built-in goal.
+    // Starting stock and steering are paired against an optional route.
+    WorkshopRoute optionalRoute;
+    require(optionalRoute.place(4,-3.15f,.10f,.35f),"field survey relocation");
+    auto fieldRoute=optionalRoute;fieldRoute.surveyRule=SurveyRule::AfterBench;
+    auto finishRoute=optionalRoute;finishRoute.surveyRule=SurveyRule::BeforeFinish;
+    require(fieldRoute.valid()&&finishRoute.valid(),"valid authored survey rules");
+    const auto optScene=workshopScene(optionalRoute), fieldScene=workshopScene(fieldRoute), finishScene=workshopScene(finishRoute);
+    require(optScene.phase==fieldScene.phase&&optScene.phase==finishScene.phase&&optScene.pos.size()==fieldScene.pos.size()&&optScene.pos.size()==finishScene.pos.size(),"goal policy leaves finite stock/pins unchanged");
+    for(size_t i=0;i<optScene.pos.size();++i){
+        auto a=optScene.pos[i],b=fieldScene.pos[i],c=finishScene.pos[i];
+        require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w&&a.x==c.x&&a.y==c.y&&a.z==c.z&&a.w==c.w,"identical authored stock under policy");
+    }
+    WorkshopHistory goalHistory;
+    require(goalHistory.apply(optionalRoute)&&goalHistory.apply(finishRoute)&&goalHistory.apply(fieldRoute),"goal authored as independent history edit");
+    goalHistory.markSaved();
+    require(goalHistory.undo()&&sameWorkshop(goalHistory.current(),finishRoute)&&goalHistory.dirty(),"undo field to finish mode");
+    require(goalHistory.redo()&&sameWorkshop(goalHistory.current(),fieldRoute)&&!goalHistory.dirty(),"redo field and exact saved baseline");
+    auto invalidRule=fieldRoute;invalidRule.surveyRule=static_cast<SurveyRule>(3);
+    require(!invalidRule.valid()&&!goalHistory.apply(invalidRule)&&sameWorkshop(goalHistory.current(),fieldRoute),"reject invalid goal without history mutation");
+    std::ostringstream invalidWrite;
+    require(!writeWorkshop(invalidWrite,invalidRule)&&invalidWrite.str().empty(),"invalid goal cannot serialize");
+    for(const auto* recipe:{&optionalRoute,&finishRoute,&fieldRoute}){
+        std::stringstream file;WorkshopRoute reopened;
+        require(writeWorkshop(file,*recipe)&&readWorkshop(file,reopened)&&sameWorkshop(*recipe,reopened),"all authored policy modes saved and reopened exactly");
+    }
+    std::stringstream goalFile;require(writeWorkshop(goalFile,fieldRoute),"write v5 field recipe");
+    WorkshopRoute fieldReopened;
+    require(readWorkshop(goalFile,fieldReopened)&&sameWorkshop(fieldReopened,fieldRoute),"saved field goal roundtrip");
+    auto badGoal=goalFile.str();badGoal.replace(badGoal.size()-2,1,"9");
+    std::istringstream badRule(badGoal);
+    require(!readWorkshop(badRule,fieldReopened)&&sameWorkshop(fieldReopened,fieldRoute),"invalid saved goal transactional");
+    auto v4=goalFile.str();v4.replace(v4.find("MUDLARK_ROUTE_5"),15,"MUDLARK_ROUTE_4");v4.resize(v4.size()-2);
+    std::istringstream priorRoute(v4);WorkshopRoute v4Read;
+    require(readWorkshop(priorRoute,v4Read)&&sameWorkshop(v4Read,optionalRoute),"v4 preserves optional rule and exact geometry");
+    auto stockSamples=samples(fieldScene);
+    Trial optionalRun,fieldRun,finishRun;
+    optionalRun.workshop=fieldRun.workshop=finishRun.workshop=true;
+    optionalRun.route=optionalRoute;fieldRun.route=fieldReopened;finishRun.route=finishRoute;
+    // Visit the marker too early, then drive normal BENCH/CUT line. FIELD
+    // must refuse the early inspection although the geometry is identical.
+    evidence::Drive early(false);early.route={optionalRoute.survey,optionalRoute.points[0],{1.72f,-1.25f,.28f,"road"},optionalRoute.points[1]};
+    bool earlyReached=false;
+    while(optionalRun.end==End::Running&&optionalRun.next<2){
+        auto c=early.input(optionalRun);
+        auto feedback=measureGround(stockSamples,optionalRun.pos,optionalRun.heading);
+        optionalRun.advance(c,p,&feedback);fieldRun.advance(c,p,&feedback);finishRun.advance(c,p,&feedback);
+        require(optionalRun.pos.x==fieldRun.pos.x&&optionalRun.pos.z==fieldRun.pos.z&&optionalRun.velocity==fieldRun.velocity&&
+                optionalRun.pos.x==finishRun.pos.x&&optionalRun.pos.z==finishRun.pos.z,"authored goal never changes driving dynamics");
+        if(optionalRun.surveyed&&optionalRun.next==0)earlyReached=true;
+    }
+    require(earlyReached&&optionalRun.next==2&&finishRun.next==2&&finishRun.surveyed,
+            "early inspection reached and optional/finish-policy CUT accepted normally");
+    require(fieldRun.end==End::Running&&fieldRun.next==1&&!fieldRun.surveyed&&fieldRun.lockedGate(1)&&within(fieldRun.pos,fieldRoute.points[1]),
+            "FIELD refuses early inspection and locks actual CUT");
+    require(!fieldRun.chooseGoal(TrialGoal::Race),"authored route cannot be bypassed by built-in mode toggle");
+    const int lockedTick=fieldRun.ticks;
+    // Real controls from locked CUT back to marker, then ordinary ordered return.
+    evidence::Drive fieldReturn(true);fieldReturn.route={fieldRoute.survey,fieldRoute.points[1],fieldRoute.points[2],fieldRoute.points[3]};
+    int inspectTick=0;
+    while(fieldRun.end==End::Running){
+        auto f=measureGround(stockSamples,fieldRun.pos,fieldRun.heading);
+        fieldRun.advance(fieldReturn.input(fieldRun),p,&f);
+        if(!inspectTick&&fieldRun.surveyed)inspectTick=fieldRun.ticks;
+    }
+    require(fieldRun.end==End::Complete&&fieldRun.next==4&&fieldRun.surveyed&&inspectTick>lockedTick&&inspectTick<fieldRun.splits[1],
+            "FIELD recovery completes all gates only after in-order inspection");
+    require(!sampleScores.finish(fieldRun)&&sampleScores.time(Course::Overburden,Vehicle::SurveyBall)==0,
+            "authored field completion remains unscored");
+    printf("Workshop FIELD policy: early visit rejected, CUT locked at tick %d, actual inspection tick %d, completed %d ticks\n",
+           lockedTick,inspectTick,fieldRun.ticks);
+    Trial endLock,ordinary;
+    endLock.workshop=ordinary.workshop=true;
+    endLock.route=finishRoute;ordinary.route=optionalRoute;
+    evidence::Drive endPilot(false);
+    while(ordinary.end==End::Running){
+        auto c=endPilot.input(ordinary);auto f=measureGround(stockSamples,ordinary.pos,ordinary.heading);
+        ordinary.advance(c,p,&f);endLock.advance(c,p,&f);
+        require(ordinary.pos.x==endLock.pos.x&&ordinary.pos.z==endLock.pos.z,"finish survey policy preserves ordinary steering");
+    }
+    require(ordinary.end==End::Complete&&!ordinary.surveyed&&endLock.end==End::Running&&endLock.next==3&&endLock.lockedGate(3)&&!endLock.surveyed,
+            "authored before-finish mode refuses unsurveyed actual finish");
+    const int endLockedTick=endLock.ticks;
+    evidence::Drive endReturn(true);endReturn.route={finishRoute.survey,finishRoute.points[3]};
+    while(endLock.end==End::Running){auto f=measureGround(stockSamples,endLock.pos,endLock.heading);endLock.advance(endReturn.input(endLock),p,&f);}
+    require(endLock.end==End::Complete&&endLock.next==4&&endLock.surveyed&&endLock.ticks>endLockedTick&&!sampleScores.finish(endLock),
+            "authored before-finish recovery completes, still unscored");
+    printf("Workshop SURVEY policy: FINISH locked at %d; actual survey return completed %d ticks\n",endLockedTick,endLock.ticks);
     WorkshopHistory hist;WorkshopRoute initialHistory=hist.current();
     auto variant=initialHistory;require(variant.setPatch(0,TerrainPatch{-1.42f,-1.13f,.7f,PatchMaterial::Clay,5,PatchProfile::RiseEast}),"history patch valid");
     require(!hist.dirty()&&!hist.canUndo()&&!hist.canRedo(),"history baseline");

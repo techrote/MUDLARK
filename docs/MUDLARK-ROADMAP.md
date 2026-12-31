@@ -193,3 +193,15 @@ witness compiled. Execution awaits the established shared GPU lease;
 no live solver/GDI or human input qualification is claimed here.
 Stage E still needs native authored-start/reset, ordinary interactive
 authoring and a consequential persistent-stock variant where appropriate.
+
+### 2026-12-31 23:27 — Stage E authored route goals
+
+Workshop M now authors optional, mandatory-before-FINISH or FIELD
+(after BENCH, before CUT) survey semantics. The saved v5 recipe and
+history retain this policy; v1–v4 retain their optional survey and exact
+prior geometry. Real ordered movement tests with actual authored static
+native stock show early inspection not counted for FIELD, actual CUT
+refusal and completed backtrack/rejoin, plus separate unsurveyed-FINISH
+refusal and recovery. No changes to physical stock, built-in scoring or
+vehicle dynamics; ordinary editor M, native CUDA and rendered proof remain
+pending.

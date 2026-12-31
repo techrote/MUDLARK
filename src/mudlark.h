@@ -24,6 +24,8 @@ enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron, BenchColl
 enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
 // Race remains the default; Survey is an opt-in technical trial.
 enum class TrialGoal { Race, Survey };
+// Authored, unscored survey timing; separate from the built-in goal toggle.
+enum class SurveyRule { Optional, BeforeFinish, AfterBench };
 inline constexpr Vehicle nextVehicle(Vehicle v){return v==Vehicle::SurveyBall?Vehicle::RidgeBuggy:v==Vehicle::RidgeBuggy?Vehicle::MarshCrawler:Vehicle::SurveyBall;}
 struct DriveProfile {
     const char* name;
@@ -105,6 +107,7 @@ struct WorkshopRoute {
     std::array<TerrainPatch,3> patches{{{-1.42f,-1.13f,.55f},{.95f,-.85f,.55f},{1.45f,.95f,.55f}}};
     float spawnX=start.x,spawnZ=start.z;
     int spawnFacing=0; // Eight authored headings, 0 = +X, +1 = +45° toward +Z.
+    SurveyRule surveyRule=SurveyRule::Optional;
     Vec3 spawnPosition()const{return {spawnX,start.y,spawnZ};}
     float spawnHeading()const{return spawnFacing*0.7853981633974483f;}
     bool defaultSpawn()const{return spawnX==start.x&&spawnZ==start.z&&spawnFacing==0;}
@@ -136,7 +139,7 @@ struct WorkshopRoute {
     Gate& at(unsigned i){return i==4?survey:points.at(i);}
     const Gate& at(unsigned i)const{return i==4?survey:points.at(i);}
     bool valid()const {
-        if(!clearSpawn())return false;
+        if(int(surveyRule)<0||int(surveyRule)>2||!clearSpawn())return false;
         const float startMargin=defaultSpawn()?.38f:.62f;
         for(unsigned i=0;i<5;++i) {
             const auto& g=at(i);
@@ -227,7 +230,12 @@ struct Trial {
     TrialGoal goal=TrialGoal::Race;
     bool retainedTerrain=false;
     WorkshopRoute route;
-    bool needsSurvey()const{return !workshop&&goal==TrialGoal::Survey&&!surveyed;}
+    bool needsSurvey()const{return !surveyed&&(workshop?route.surveyRule!=SurveyRule::Optional:goal==TrialGoal::Survey);}
+    bool surveyAvailable()const{return !workshop||route.surveyRule!=SurveyRule::AfterBench||next>=1;}
+    bool lockedGate(int i)const{
+        if(!needsSurvey()||i!=next)return false;
+        return workshop&&route.surveyRule==SurveyRule::AfterBench?i==1:i==int(gates.size())-1;
+    }
     bool chooseGoal(TrialGoal nextGoal){
         if(workshop||ticks!=0||end!=End::Running||nextGoal==goal)return false;
         goal=nextGoal;return true;
@@ -381,14 +389,14 @@ struct Trial {
         }
         if(ticks>=60*75) { end=End::Timeout; return; }
         if(std::abs(velocity)<.04f) return;
-        if(within(pos,activeMarker())) surveyed=true;
+        if(surveyAvailable()&&within(pos,activeMarker())) surveyed=true;
         // The elevated checkpoint is valid only on sampled native terrain.
         // No scripted collapse timer, hidden floor, or completion by passing beneath it.
         const bool supported = course!=Course::BenchCollapse||next!=0||
             (feedback&&feedback->samples>=8&&feedback->surface>=.21f&&pos.y>=.43f);
         // A technical survey trial requires actually visiting its existing marker.
         // Reaching FINISH early leaves the trial running; the player can turn back.
-        const bool goalReady=next!=int(gates.size())-1||!needsSurvey();
+        const bool goalReady=!lockedGate(next);
         if(goalReady&&supported&&within(pos,activeGates()[next])) {
             splits[next]=ticks;
             ++next;
