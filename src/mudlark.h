@@ -252,6 +252,25 @@ struct Trial {
     }
 };
 
+// Session-only results are keyed by actual authored course and vehicle.
+// Only a fully ordered, positive-time four-gate completion can set a record.
+// Retry, fresh reset and profile switches retain results but never mint one.
+struct CourseRecords {
+    std::array<std::array<int,3>,6> best{};
+    int time(Course c, Vehicle v) const {
+        return best.at(static_cast<size_t>(c)).at(static_cast<size_t>(v));
+    }
+    bool finish(const Trial& t) {
+        if(t.end!=End::Complete || t.next!=int(gates.size()) || t.ticks<=0 ||
+           t.splits.back()!=t.ticks)return false;
+        int prior=0;
+        for(int split:t.splits){if(split<=prior)return false;prior=split;}
+        auto& b=best.at(static_cast<size_t>(t.course)).at(static_cast<size_t>(t.vehicle));
+        if(b!=0&&b<=t.ticks)return false;
+        b=t.ticks;return true;
+    }
+};
+
 inline Scene overburden() {
     Scene s;
     s.boxMin={minX,0,minZ}; s.boxMax={maxX,2.1f,maxZ};

@@ -158,5 +158,21 @@ int main() try {
     int stock=0;
     for(size_t j=0;j<loose.pos.size();++j)if((loose.phase[j]&255u)==0)++stock;
     require(stock==2116,"bench native stock census");
+    CourseRecords records;
+    Trial finish;finish.course=Course::SpillApron;finish.vehicle=Vehicle::MarshCrawler;
+    finish.ticks=400;finish.next=3;finish.splits={80,180,280,400};
+    require(!records.finish(finish)&&records.time(finish.course,finish.vehicle)==0,"partial trial cannot set record");
+    finish.next=4;finish.end=End::Boundary;
+    require(!records.finish(finish),"boundary cannot set record");
+    finish.end=End::Complete;finish.splits={80,180,180,400};
+    require(!records.finish(finish),"non-increasing splits cannot set record");
+    finish.splits={80,180,280,400};
+    require(records.finish(finish)&&records.time(finish.course,finish.vehicle)==400,"completed trial sets session record");
+    require(!records.finish(finish),"duplicate finish cannot improve record");
+    auto slower=finish;slower.ticks=420;slower.splits[3]=420;
+    require(!records.finish(slower)&&records.time(finish.course,finish.vehicle)==400,"slower finish retains record");
+    auto faster=finish;faster.ticks=380;faster.splits[3]=380;
+    require(records.finish(faster)&&records.time(finish.course,finish.vehicle)==380,"faster finish improves record");
+    require(records.time(Course::Terrace,finish.vehicle)==0&&records.time(finish.course,Vehicle::RidgeBuggy)==0,"records isolated by course and vehicle");
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}
