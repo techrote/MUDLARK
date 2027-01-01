@@ -683,6 +683,80 @@ int rutScrubWitness(){
     auto control=run(false),scrub=run(true);
     return scrub.contact>20&&scrub.moving>control.moving&&scrub.movedLip>control.movedLip&&scrub.retreat>.15f&&!control.bad&&!scrub.bad?0:79;
 }
+
+int workshopFieldWitness(){
+    if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
+    setFatalQuiet(true);Window w;Bitmap bmp(1280,820);std::ofstream log("mudlark-workshop-field-witness.txt");
+    auto require=[&](bool ok,const char* why){log<<(ok?"PASS ":"FAIL ")<<why<<std::endl;if(!ok)throw std::runtime_error(why);};
+    auto dist=[](Vec3 a,Vec3 b){return std::hypot(a.x-b.x,a.z-b.z)+std::abs(a.y-b.y);};
+    auto exact=[&](auto const& a,auto const& b){
+        if(a.size()!=b.size())return false;
+        for(size_t n=0;n<a.size();++n)if(a[n].id!=b[n].id||a[n].material!=b[n].material||dist(a[n].position,b[n].position)>1e-6f)return false;
+        return true;
+    };
+    w.enterWorkshop();w.selected=4;w.edit(-3.15f,.10f,.35f);
+    const auto optional=w.run.layout;const auto authored=w.run.initial;
+    require(optional.survey.x==-3.15f,"relocated ordinary marker");
+    require(w.editSurveyRule()&&w.run.layout.surveyRule==SurveyRule::BeforeFinish,"author required FINISH");
+    require(w.editSurveyRule()&&w.run.layout.surveyRule==SurveyRule::AfterBench&&exact(authored,w.run.initial),"author FIELD policy without stock mutation");
+    const auto field=w.run.layout;w.save();require(!w.history.dirty(),"persist v5 FIELD");
+    w.stepHistory(false);require(w.run.layout.surveyRule==SurveyRule::BeforeFinish&&w.history.dirty(),"undo to FINISH rule");
+    w.open();require(sameWorkshop(w.run.layout,field)&&exact(authored,w.run.initial)&&!w.history.dirty(),"reopen FIELD and exact native stock");
+    auto& r=w.run;
+    auto capture=[&](const char* name){render(bmp,r,true,false,w.selected,w.displayNote());require(bmp.save(name),"offscreen GDI capture");};
+    capture("field-authored.bmp");
+    auto advance=[&](evidence::Drive& pilot,Input& keys){
+        auto c=pilot.input(r.trial);float phase=float((r.ticks*37)%100)/100.f;
+        keys.key('W',c.drive>.1f);keys.key('S',c.drive<-.1f);
+        keys.key('A',c.steer<0&&phase<-c.steer);keys.key('D',c.steer>0&&phase<c.steer);
+        keys.key(VK_SPACE,c.brake);r.advance(keys.controls());
+    };
+    auto early=[&](bool mandatory){
+        Input keys;evidence::Drive pilot(false);
+        pilot.route={field.survey,field.points[0],{1.72f,-1.25f,.28f,"road"},field.points[1]};
+        r.paused=false;require(!w.editSurveyRule(),"active drive editor rule change refused");
+        bool earlyReached=false;unsigned earlyTick=0,peakAwake=0;
+        for(unsigned i=0;i<1000&&r.trial.end==End::Running;++i){
+            advance(pilot,keys);peakAwake=std::max(peakAwake,r.sim.stats().awake);
+            if(r.trial.next==0&&within(r.trial.pos,field.survey)&&!earlyReached){
+                earlyReached=true;earlyTick=r.ticks;
+                require(r.trial.surveyed!=mandatory,"early inspection accepted only in optional arm");
+            }
+            if(earlyReached&&r.trial.next>=1&&within(r.trial.pos,field.points[1]))break;
+        }
+        log<<"arm "<<mandatory<<" early "<<earlyTick<<" cut "<<r.ticks<<" next "<<r.trial.next<<" surveyed "<<r.trial.surveyed<<" locked "<<r.trial.lockedGate(1)<<" stock "<<r.initial.size()<<" awake "<<peakAwake<<" bad "<<r.sim.stats().badParticles<<" x/z "<<r.trial.pos.x<<"/"<<r.trial.pos.z<<std::endl;
+        require(earlyReached&&within(r.trial.pos,field.points[1])&&r.trial.end==End::Running&&r.trial.next==(mandatory?1:2)&&r.trial.surveyed!=mandatory&&r.trial.lockedGate(1)==mandatory&&!r.sim.stats().badParticles,"actual CUT eligibility, no bad stock");
+    };
+    early(true);const auto lockedTick=r.ticks;capture("field-locked-cut.bmp");
+    Input keys;evidence::Drive back(true);back.route={field.survey,field.points[1],field.points[2],field.points[3]};
+    unsigned inspectTick=0,peakAwake=0;
+    for(unsigned i=0;i<2500&&r.trial.end==End::Running;++i){
+        advance(back,keys);peakAwake=std::max(peakAwake,r.sim.stats().awake);
+        if(r.trial.surveyed&&!inspectTick){inspectTick=r.ticks;capture("field-inspected.bmp");}
+        if(i%200==0)log<<"recovery "<<r.ticks<<" gates "<<r.trial.next<<" x/z "<<r.trial.pos.x<<"/"<<r.trial.pos.z<<" target "<<back.target<<std::endl;
+    }
+    log<<"finish "<<int(r.trial.end)<<" tick "<<r.ticks<<" inspected "<<inspectTick<<" splits ";
+    for(int t:r.trial.splits)log<<t<<",";
+    log<<" awake "<<peakAwake<<" bad "<<r.sim.stats().badParticles<<std::endl;
+    require(r.trial.end==End::Complete&&r.trial.next==4&&r.trial.surveyed&&inspectTick>lockedTick&&inspectTick<unsigned(r.trial.splits[1])&&!r.newBest&&r.records.time(Course::Overburden,r.vehicle)==0&&!r.sim.stats().badParticles,"complete after ordinary backtrack, unscored");
+    capture("field-finished.bmp");
+    std::vector<ParticleSample> moved,reset;r.sim.snapshot(moved,true);
+    require(moved.size()==authored.size(),"finite native census");
+    unsigned movedLoose=0,pins=0;bool identities=true;
+    for(size_t i=0;i<moved.size();++i){
+        identities=identities&&moved[i].id==authored[i].id&&moved[i].material==authored[i].material&&std::isfinite(moved[i].position.x+moved[i].position.y+moved[i].position.z);
+        const float d=dist(moved[i].position,authored[i].position);
+        if(authored[i].material>=2)pins+=d>1e-5f;else movedLoose+=d>.06f;
+    }
+    log<<"moved loose gt6cm "<<movedLoose<<" moved pins "<<pins<<" identities "<<identities<<std::endl;
+    require(movedLoose>0&&!pins&&identities,"loose stock moves, structural pins stay and identities finite");
+    r.reset();r.sim.snapshot(reset,true);require(exact(authored,reset)&&sameWorkshop(r.layout,field),"exact reset after completion");
+    require(w.editSurveyRule()&&sameWorkshop(r.layout,optional)&&exact(authored,r.initial),"optional control only changes policy");
+    early(false);capture("field-optional-cut.bmp");
+    r.reset();r.sim.snapshot(reset,true);require(exact(authored,reset),"optional arm exact reset");
+    log<<"qualified=1"<<std::endl;return 0;
+}
+
 int workshopStartWitness(){
     if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
     setFatalQuiet(true);Window w;Bitmap bmp(1280,820);
@@ -1409,6 +1483,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--workshop-field-witness")return workshopFieldWitness();
     if(std::wstring(args)==L"--workshop-start-witness")return workshopStartWitness();
     if(std::wstring(args)==L"--workshop-survey-witness")return workshopSurveyWitness();
     if(std::wstring(args)==L"--workshop-history-witness")return workshopHistoryWitness();
@@ -1433,4 +1508,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
