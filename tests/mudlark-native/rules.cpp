@@ -25,7 +25,7 @@ static void channelWitness(){
     WorkshopRoute reopened;require(readWorkshop(file,reopened)&&sameWorkshop(authored,reopened),"exact v7 reopen");
     auto mislabeled=file.str();mislabeled[14]='6';std::istringstream old(mislabeled);
     require(!readWorkshop(old,reopened)&&sameWorkshop(reopened,authored),"older versions reject new channel");
-    auto malformed=file.str();malformed.replace(malformed.find("MUDLARK_ROUTE_7"),15,"MUDLARK_ROUTE_8");std::istringstream unknown(malformed);
+    auto malformed=file.str();malformed.replace(malformed.find("MUDLARK_ROUTE_7"),15,"MUDLARK_ROUTE_9");std::istringstream unknown(malformed);
     require(!readWorkshop(unknown,reopened)&&sameWorkshop(reopened,authored),"unknown version refuses transactionally");
     auto north=authored;auto rotated=lane;rotated.shape=PatchProfile::ChannelNorthSouth;
     require(north.setPatch(0,rotated)&&rotated.depthAt(rotated.x,rotated.z+.45f)==1&&
@@ -90,7 +90,53 @@ static void channelWitness(){
     }
     printf("Workshop channel: %zu/%zu deep/flat grains, %u pins exact, mixed snow and v7 history verified\n",a.pos.size(),b.pos.size(),pins);
 }
+
+static void footprintWitness(){
+    using namespace mudlark;
+    WorkshopRoute round;
+    TerrainPatch bank{-1.42f,-1.13f,.78f,PatchMaterial::Clay,5,PatchProfile::RiseEast};
+    require(round.setPatch(0,bank),"round reference stock");
+    auto narrow=round;bank.footprint=PatchFootprint::LongEastWest;
+    require(narrow.setPatch(0,bank),"author narrow transverse cut");
+    auto north=narrow;bank.footprint=PatchFootprint::LongNorthSouth;
+    require(north.setPatch(0,bank),"rotate footprint independently of rise");
+    const auto& a=narrow.patches[0];const auto& b=north.patches[0];
+    require(a.contains(a.x+.65f,a.z)&&!a.contains(a.x,a.z+.5f)&&
+            b.contains(b.x,b.z+.65f)&&!b.contains(b.x+.5f,b.z),"actual footprint rotate");
+    require(a.depthAt(a.x+.65f,a.z)>=4&&b.depthAt(b.x+b.radiusX(),b.z)==5,
+            "full height retained along narrow axis");
+    require(workshopPick(narrow,5,a.x+.5f,a.z)==5&&workshopPick(narrow,5,a.x,a.z+.5f)!=5,"pointer exact shape");
+    require(nextPatchFootprint(PatchFootprint::LongNorthSouth)==PatchFootprint::Round,"footprint cycle");
+    std::stringstream v8;require(writeWorkshop(v8,north)&&v8.str().starts_with("MUDLARK_ROUTE_8\n"),"v8 footprint save");
+    WorkshopRoute reopened;require(readWorkshop(v8,reopened)&&sameWorkshop(north,reopened),"v8 footprint reopen");
+    std::stringstream legacy;require(writeWorkshop(legacy,round)&&legacy.str().starts_with("MUDLARK_ROUTE_5\n")&&readWorkshop(legacy,reopened)&&sameWorkshop(round,reopened),"round legacy version stable");
+    const auto before=north;auto invalid=bank;invalid.footprint=static_cast<PatchFootprint>(3);
+    require(!north.setPatch(0,invalid)&&sameWorkshop(north,before),"invalid footprint transactional");
+    WorkshopHistory history;require(history.apply(round)&&history.apply(narrow)&&history.apply(north)&&history.undo()&&sameWorkshop(history.current(),narrow)&&history.redo()&&sameWorkshop(history.current(),north),"one atomic footprint edit");
+    auto r=workshopScene(round), e=workshopScene(narrow), n=workshopScene(north), fresh=workshopScene(north);
+    require(r.pos.size()>e.pos.size()&&r.pos.size()>n.pos.size(),"actual narrow stock smaller");
+    auto exact=[](Vec4 p,Vec4 q){return p.x==q.x&&p.y==q.y&&p.z==q.z&&p.w==q.w;};
+    require(n.pos.size()==fresh.pos.size()&&n.phase==fresh.phase,"fresh stock exact census");
+    for(size_t i=0;i<n.pos.size();++i)require(exact(n.pos[i],fresh.pos[i]),"fresh exact positions");
+    auto stable=[&](const Scene& s){
+        std::vector<std::pair<Vec4,uint32_t>> v;
+        for(size_t i=0;i<s.pos.size();++i){const auto p=s.pos[i];
+            if((s.phase[i]&kFlagPinned)||std::hypot(p.x-a.x,p.z-a.z)>a.radius+.015f)v.emplace_back(p,s.phase[i]);}
+        return v;
+    };
+    auto sr=stable(r),se=stable(e),sn=stable(n);require(sr.size()==se.size()&&sr.size()==sn.size(),"unchanged outside/pin count");
+    int pins=0;
+    for(size_t i=0;i<sr.size();++i){
+        require(exact(sr[i].first,se[i].first)&&exact(sr[i].first,sn[i].first)&&sr[i].second==se[i].second&&sr[i].second==sn[i].second,"unchanged pins and outside stock");
+        pins+=(sr[i].second&kFlagPinned)!=0;
+    }
+    require(pins==5116,"all pins unchanged");
+    printf("Workshop footprint: round/EW/NS %zu/%zu/%zu grains; %d pins exact\n",r.pos.size(),e.pos.size(),n.pos.size(),pins);
+}
+
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--footprint"){footprintWitness();return 0;}
+    footprintWitness();
     if(argc==2&&std::string_view(argv[1])=="--channel"){channelWitness();return 0;}
 
     using namespace mudlark;

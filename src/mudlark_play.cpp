@@ -191,7 +191,7 @@ struct Run {
 std::wstring decimal(float f,int digits=1){
     wchar_t buf[48]{};swprintf_s(buf,L"%.*f",digits,f);return buf;
 }
-struct PointerGhost {float x,z,radius;bool valid,changed;};
+struct PointerGhost {float x,z,radius;bool valid,changed;float ratioX=1.f,ratioZ=1.f;};
 void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const std::wstring& note=L"",const std::wstring& slotHeader=L"",std::optional<PointerGhost> ghost=std::nullopt){
     int w=b.w,h=b.h; b.clear(RGB(15,21,24));
     Projection a{w,h,top,close,close?r.trial.pos:Vec3{0,0,0}};
@@ -262,18 +262,22 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         const auto& patch=r.layout.patches[i];
         if(patch.material==PatchMaterial::Off&&selected!=i+5)continue;
         const COLORREF color=selected==i+5?RGB(255,255,255):patch.material==PatchMaterial::Snow?RGB(180,225,247):patch.material==PatchMaterial::Clay?RGB(219,139,100):RGB(222,194,122);
-        ring({patch.x,patch.z,patch.radius,"PATCH"},color);
+        if(patch.footprint==PatchFootprint::Round)ring({patch.x,patch.z,patch.radius,"PATCH"},color);
+        else {
+            POINT q=p(patch.x+patch.radiusX(),.05f,patch.z);
+            for(int k=1;k<=50;++k){const float a=6.2831853f*k/50;POINT n=p(patch.x+patch.radiusX()*std::cos(a),.05f,patch.z+patch.radiusZ()*std::sin(a));b.line(q,n,color,1);q=n;}
+        }
         auto q=p(patch.x,.38f,patch.z);
         if(channelProfile(patch.shape)){
             const bool ew=patch.shape==PatchProfile::ChannelEastWest;
-            const float span=patch.radius*.72f,offset=patch.radius*.28f;
+            const float span=(ew?patch.radiusX():patch.radiusZ())*.72f,offset=(ew?patch.radiusZ():patch.radiusX())*.28f;
             for(float sign:{-1.f,1.f}){
                 auto a=p(patch.x+(ew?-span:sign*offset),.38f,patch.z+(ew?sign*offset:-span));
                 auto z=p(patch.x+(ew? span:sign*offset),.38f,patch.z+(ew?sign*offset: span));
                 b.line(a,z,color,2);
             }
         }else if(patch.shape!=PatchProfile::Flat){
-            const auto d=patch.riseDirection();const float span=patch.radius*.65f;
+            const auto d=patch.riseDirection();const float span=(d[0]?patch.radiusX():patch.radiusZ())*.65f;
             auto low=p(patch.x-d[0]*span,.38f,patch.z-d[1]*span);
             auto high=p(patch.x+d[0]*span,.38f,patch.z+d[1]*span);
             auto left=p(patch.x+d[0]*span*.65f-d[1]*span*.25f,.38f,patch.z+d[1]*span*.65f+d[0]*span*.25f);
@@ -296,9 +300,9 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         const auto& g=*ghost;
         const COLORREF color=g.valid?RGB(110,244,175):RGB(255,100,92);
         const POINT center=p(g.x,.38f,g.z);
-        POINT last=p(g.x+g.radius,.38f,g.z);
+        POINT last=p(g.x+g.radius*g.ratioX,.38f,g.z);
         for(int i=1;i<=48;++i){
-            const float t=6.2831853f*i/48;const POINT q=p(g.x+g.radius*std::cos(t),.38f,g.z+g.radius*std::sin(t));
+            const float t=6.2831853f*i/48;const POINT q=p(g.x+g.radius*g.ratioX*std::cos(t),.38f,g.z+g.radius*g.ratioZ*std::sin(t));
             if(i%2)b.line(last,q,color,2);last=q;
         }
         b.line({center.x-7,center.y},{center.x+7,center.y},color,2);
@@ -315,7 +319,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
     b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Route goal   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
-    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Shape   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Shape   F8 Footprint   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -328,7 +332,8 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(r.workshop&&r.paused&&selected>=5&&selected<8){
         const auto& patch=r.layout.patches[selected-5];
         constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N",L"CHANNEL E-W",L"CHANNEL N-S"};
-        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":patch.material==PatchMaterial::Snow?L"SNOW":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
+        constexpr const wchar_t* footprints[]={L"ROUND",L"LONG E-W",L"LONG N-S"};
+        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":patch.material==PatchMaterial::Snow?L"SNOW":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+footprints[int(patch.footprint)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
     }
     if(r.workshop&&r.paused&&selected==8)
         workshopNote=L"START: click clear dry ground; +/- rotate 45 degrees. "+std::to_wstring(r.layout.spawnFacing*45)+L" deg. "+note;
@@ -375,7 +380,9 @@ struct Window{
         if(!pointerEnabled()||!pointer)return std::nullopt;
         const float x=(*pointer)[0],z=(*pointer)[1];
         const auto candidate=pointerPlacement(run.layout,selected,x,z);
-        return PointerGhost{x,z,pointerTarget(run.layout,selected).radius,bool(candidate),candidate&&!sameWorkshop(*candidate,run.layout)};
+        PointerGhost ghost{x,z,pointerTarget(run.layout,selected).radius,bool(candidate),candidate&&!sameWorkshop(*candidate,run.layout)};
+        if(selected>=5&&selected<8){const auto& p=run.layout.patches[selected-5];ghost.ratioX=p.radiusX()/p.radius;ghost.ratioZ=p.radiusZ()/p.radius;}
+        return ghost;
     }
     bool placeAt(float x,float z){
         if(!pointerEnabled())return false;
@@ -527,10 +534,11 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                         if(v->selected==8){const auto& r=v->run.layout;v->editSpawn(r.spawnX,r.spawnZ,(r.spawnFacing+(d>0?1:7))%8);}
                         else if(v->selected<5){auto g=v->run.layout.at(v->selected);v->edit(g.x,g.z,g.radius+d);}
                         else{auto p=v->run.layout.patches[v->selected-5];p.radius+=d;v->editPatch(p);}return 0;}
-                    if(v->selected>=5&&v->selected<8&&(wp==VK_F6||wp==VK_F7||wp==VK_OEM_4||wp==VK_OEM_6)){
+                    if(v->selected>=5&&v->selected<8&&(wp==VK_F6||wp==VK_F7||wp==VK_F8||wp==VK_OEM_4||wp==VK_OEM_6)){
                         auto p=v->run.layout.patches[v->selected-5];
                         if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%4);
                         else if(wp==VK_F7){p.shape=nextPatchProfile(p.shape);p.layers=std::min(p.layers,patchMaxLayers(p.shape));}
+                        else if(wp==VK_F8)p.footprint=nextPatchFootprint(p.footprint);
                         else p.layers+=wp==VK_OEM_4?-1:1;
                         v->editPatch(p);return 0;
                     }

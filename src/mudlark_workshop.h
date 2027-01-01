@@ -29,9 +29,10 @@ inline bool writeWorkshop(std::ostream& stream,const WorkshopRoute& route){
     // Keep old exports byte-compatible unless a newer material or shape is used.
     const bool snow=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return p.material==PatchMaterial::Snow;});
     const bool channel=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return channelProfile(p.shape);});
-    out<<(channel?"MUDLARK_ROUTE_7\n":snow?"MUDLARK_ROUTE_6\n":"MUDLARK_ROUTE_5\n")<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    const bool footprint=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return p.footprint!=PatchFootprint::Round;});
+    out<<(footprint?"MUDLARK_ROUTE_8\n":channel?"MUDLARK_ROUTE_7\n":snow?"MUDLARK_ROUTE_6\n":"MUDLARK_ROUTE_5\n")<<std::setprecision(std::numeric_limits<float>::max_digits10);
     for(unsigned i=0;i<5;++i){const auto& g=route.at(i);out<<g.x<<" "<<g.z<<" "<<g.radius<<"\n";}
-    for(const auto& p:route.patches)out<<p.x<<" "<<p.z<<" "<<p.radius<<" "<<int(p.material)<<" "<<p.layers<<" "<<int(p.shape)<<"\n";
+    for(const auto& p:route.patches){out<<p.x<<" "<<p.z<<" "<<p.radius<<" "<<int(p.material)<<" "<<p.layers<<" "<<int(p.shape);if(footprint)out<<" "<<int(p.footprint);out<<"\n";}
     out<<route.spawnX<<" "<<route.spawnZ<<" "<<route.spawnFacing<<"\n";
     out<<int(route.surveyRule)<<"\n";
     stream<<out.str();return bool(stream);
@@ -45,7 +46,7 @@ inline bool sameWorkshop(const WorkshopRoute& a,const WorkshopRoute& b){
     }
     for(unsigned i=0;i<a.patches.size();++i){
         const auto& x=a.patches[i];const auto& y=b.patches[i];
-        if(x.x!=y.x||x.z!=y.z||x.radius!=y.radius||x.material!=y.material||x.layers!=y.layers||x.shape!=y.shape)return false;
+        if(x.x!=y.x||x.z!=y.z||x.radius!=y.radius||x.material!=y.material||x.layers!=y.layers||x.shape!=y.shape||x.footprint!=y.footprint)return false;
     }
     return true;
 }
@@ -62,7 +63,7 @@ inline std::optional<unsigned> workshopPick(const WorkshopRoute& r,unsigned sele
     for(unsigned i=0;i<9;++i){
         if(i>=5&&i<8&&r.patches[i-5].material==PatchMaterial::Off&&i!=selected)continue;
         const auto g=pointerTarget(r,i);const float d=std::hypot(x-g.x,z-g.z);
-        if(d<=g.radius&&(d<distance||(d==distance&&i==selected))){best=i;distance=d;}
+        if((i>=5&&i<8?r.patches[i-5].contains(x,z):d<=g.radius)&&(d<distance||(d==distance&&i==selected))){best=i;distance=d;}
     }
     return best;
 }
@@ -107,21 +108,22 @@ inline bool readWorkshop(std::istream& stream,WorkshopRoute& route){
     if(stream.bad()||!stream.eof())return false;
     std::istringstream in(bytes);in.imbue(std::locale::classic());
     std::string version;
-    if(!(in>>version)||(version!="MUDLARK_ROUTE_1"&&version!="MUDLARK_ROUTE_2"&&version!="MUDLARK_ROUTE_3"&&version!="MUDLARK_ROUTE_4"&&version!="MUDLARK_ROUTE_5"&&version!="MUDLARK_ROUTE_6"&&version!="MUDLARK_ROUTE_7"))return false;
+    if(!(in>>version)||(version!="MUDLARK_ROUTE_1"&&version!="MUDLARK_ROUTE_2"&&version!="MUDLARK_ROUTE_3"&&version!="MUDLARK_ROUTE_4"&&version!="MUDLARK_ROUTE_5"&&version!="MUDLARK_ROUTE_6"&&version!="MUDLARK_ROUTE_7"&&version!="MUDLARK_ROUTE_8"))return false;
     WorkshopRoute candidate;
     for(unsigned i=0;i<5;++i){auto& g=candidate.at(i);if(!(in>>g.x>>g.z>>g.radius))return false;}
     if(version!="MUDLARK_ROUTE_1")for(auto& p:candidate.patches){
         int material;
-        if(!(in>>p.x>>p.z>>p.radius>>material>>p.layers)||material<0||material>((version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7")?3:2))return false;
+        if(!(in>>p.x>>p.z>>p.radius>>material>>p.layers)||material<0||material>((version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")?3:2))return false;
         p.material=static_cast<PatchMaterial>(material);
-        if(version=="MUDLARK_ROUTE_3"||version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"){
+        if(version=="MUDLARK_ROUTE_3"||version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"){
             int shape;
-            if(!(in>>shape)||shape<0||shape>(version=="MUDLARK_ROUTE_7"?6:4))return false;
+            if(!(in>>shape)||shape<0||shape>((version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")?6:4))return false;
             p.shape=static_cast<PatchProfile>(shape);
+            if(version=="MUDLARK_ROUTE_8"){int footprint;if(!(in>>footprint)||footprint<0||footprint>2)return false;p.footprint=static_cast<PatchFootprint>(footprint);}
         }
     }
-    if((version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7")&&!(in>>candidate.spawnX>>candidate.spawnZ>>candidate.spawnFacing))return false;
-    if(version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"){
+    if((version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")&&!(in>>candidate.spawnX>>candidate.spawnZ>>candidate.spawnFacing))return false;
+    if(version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"){
         int rule;if(!(in>>rule)||rule<0||rule>2)return false;
         candidate.surveyRule=static_cast<SurveyRule>(rule);
     }

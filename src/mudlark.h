@@ -81,11 +81,21 @@ inline constexpr bool channelProfile(PatchProfile p){return p==PatchProfile::Cha
 inline constexpr int patchMaxLayers(PatchProfile p){return channelProfile(p)?10:5;}
 inline constexpr PatchProfile nextPatchProfile(PatchProfile p){return static_cast<PatchProfile>((int(p)+1)%7);}
 
+enum class PatchFootprint { Round, LongEastWest, LongNorthSouth };
+inline constexpr PatchFootprint nextPatchFootprint(PatchFootprint p){return static_cast<PatchFootprint>((int(p)+1)%3);}
+
 struct TerrainPatch {
     float x=0,z=0,radius=.55f;
     PatchMaterial material=PatchMaterial::Off;
     int layers=3;
     PatchProfile shape=PatchProfile::Flat;
+    PatchFootprint footprint=PatchFootprint::Round;
+    float radiusX()const{return radius*(footprint==PatchFootprint::LongNorthSouth?.45f:1.f);}
+    float radiusZ()const{return radius*(footprint==PatchFootprint::LongEastWest?.45f:1.f);}
+    bool contains(float px,float pz)const{
+        if(footprint==PatchFootprint::Round)return std::hypot(px-x,pz-z)<=radius;
+        return std::hypot((px-x)/radiusX(),(pz-z)/radiusZ())<=1.f;
+    }
     // +X is east and +Z is south in the overhead map. One layer at the low edge,
     // up to the selected maximum at the high edge; deterministic integer columns.
     std::array<float,2> riseDirection()const {
@@ -102,17 +112,17 @@ struct TerrainPatch {
         if(channelProfile(shape)){
             // A low central lane and two finite loose shoulders; oriented
             // along the named axis. Nothing is pinned or added below the floor.
-            const float cross=std::abs(shape==PatchProfile::ChannelEastWest?pz-z:px-x)/radius;
+            const float cross=std::abs(shape==PatchProfile::ChannelEastWest?(pz-z)/radiusZ():(px-x)/radiusX());
             const float shoulder=std::clamp((cross-.20f)/.80f,0.f,1.f);
             return 1+int(std::floor(shoulder*(layers-1)+.5f));
         }
         const auto direction=riseDirection();
-        const float along=((px-x)*direction[0]+(pz-z)*direction[1])/radius;
+        const float along=footprint==PatchFootprint::Round?((px-x)*direction[0]+(pz-z)*direction[1])/radius:(px-x)*direction[0]/radiusX()+(pz-z)*direction[1]/radiusZ();
         const float fraction=std::clamp((along+1.f)*.5f,0.f,1.f);
         return 1+int(std::floor(fraction*(layers-1)+.5f));
     }
     bool covers(float px,float pz)const {
-        return material!=PatchMaterial::Off && std::hypot(px-x,pz-z)<=radius;
+        return material!=PatchMaterial::Off && contains(px,pz);
     }
 };
 inline bool spoil(float x, float z) {
@@ -177,7 +187,7 @@ struct WorkshopRoute {
             const auto& p=patches[i];
             if(!std::isfinite(p.x)||!std::isfinite(p.z)||!std::isfinite(p.radius)||
                p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>patchMaxLayers(p.shape)||
-               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>6)return false;
+               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>6||int(p.footprint)<0||int(p.footprint)>2)return false;
             const float margin=p.radius+.18f;
             if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
                ((defaultSpawn()||p.material!=PatchMaterial::Off)&&
