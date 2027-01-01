@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 
 namespace mudlark {
 constexpr float stepTime = 1.f / 60;
@@ -470,8 +471,33 @@ struct Trial {
 // fresh/retained terrain. A disturbed retry or re-lap cannot improve a
 // fresh-start record. Retained stock itself varies; this is a casual best,
 // not deterministic replay or an equivalently conditioned competition.
+using CheckpointTrace=std::array<int,gates.size()>;
+inline bool validCheckpointTrace(int total,const CheckpointTrace& trace){
+    // Older timing-only records deliberately leave every checkpoint unknown.
+    if(trace==CheckpointTrace{})return total>=0;
+    if(total<=0||trace.back()!=total)return false;
+    int prior=0;
+    for(int tick:trace){if(tick<=prior)return false;prior=tick;}
+    return true;
+}
+inline std::optional<int> checkpointPaceDelta(const Trial& t,const CheckpointTrace& reference){
+    if(t.workshop||t.next<=0||t.next>int(gates.size())||reference.back()<=0||
+       !validCheckpointTrace(reference.back(),reference))return std::nullopt;
+    int prior=0;
+    for(int i=0;i<t.next;++i){if(t.splits[i]<=prior||t.splits[i]>t.ticks)return std::nullopt;prior=t.splits[i];}
+    // Cumulative elapsed tick difference at the most recently reached gate.
+    // Comparing a single completed PB, never stitching faster sectors.
+    return t.splits[t.next-1]-reference[t.next-1];
+}
 struct CourseRecords {
     std::array<std::array<std::array<std::array<int,2>,2>,3>,7> best{};
+    std::array<std::array<std::array<std::array<CheckpointTrace,2>,2>,3>,7> trace{};
+    CheckpointTrace paceReference(const Trial& t)const {
+        if(t.workshop)return {};
+        const auto& c=trace.at(static_cast<size_t>(t.course)).at(static_cast<size_t>(t.vehicle))
+            .at(static_cast<size_t>(t.goal)).at(t.retainedTerrain);
+        return validCheckpointTrace(time(t.course,t.vehicle,t.goal,t.retainedTerrain),c)?c:CheckpointTrace{};
+    }
     int time(Course c, Vehicle v,TrialGoal g=TrialGoal::Race,bool retained=false) const {
         return best.at(static_cast<size_t>(c)).at(static_cast<size_t>(v)).at(static_cast<size_t>(g)).at(retained);
     }
@@ -483,7 +509,10 @@ struct CourseRecords {
         auto& b=best.at(static_cast<size_t>(t.course)).at(static_cast<size_t>(t.vehicle))
             .at(static_cast<size_t>(t.goal)).at(t.retainedTerrain);
         if(b!=0&&b<=t.ticks)return false;
-        b=t.ticks;return true;
+        b=t.ticks;
+        trace.at(static_cast<size_t>(t.course)).at(static_cast<size_t>(t.vehicle))
+            .at(static_cast<size_t>(t.goal)).at(t.retainedTerrain)=t.splits;
+        return true;
     }
 };
 

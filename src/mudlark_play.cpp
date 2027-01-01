@@ -103,6 +103,7 @@ struct Run {
     Trial trial;
     RecoveryHold recovery;
     CourseRecords records;
+    CheckpointTrace paceReference{}; // frozen before the run, even if it sets a new best
     bool recordFiles=false,recordBlocked=false,recordSaveFailed=false;
     static constexpr const wchar_t* recordFile=L"mudlark-records-v1.txt";
     static constexpr const wchar_t* recordTemp=L"mudlark-records-v1.tmp";
@@ -112,6 +113,7 @@ struct Run {
         if(ec){recordBlocked=true;return;}if(!present)return;
         std::ifstream in(std::filesystem::path(recordFile),std::ios::binary);
         if(!in||!readRecords(in,records))recordBlocked=true;
+        else if(trial.ticks==0)paceReference=records.paceReference(trial);
     }
     void saveRecords(){
         if(!recordFiles||recordBlocked)return;
@@ -164,6 +166,7 @@ struct Run {
     void stage(){
         releaseRecovery();
         newBest=false;trial={};trial.course=course;trial.vehicle=vehicle;trial.pos=workshop?layout.spawnPosition():courseStart(course);trial.heading=workshop?layout.spawnHeading():0;trial.workshop=workshop;trial.goal=workshop?TrialGoal::Race:selectedGoal;trial.retainedTerrain=lap>1||retries>0;trial.route=layout;
+        paceReference=records.paceReference(trial);
         params=settings(scene);params.ballFrom=params.ballTo=trial.pos;setVehiclePose(params,trial);ticks=0;paused=true;lowRange=false;effort=0;
         minWet=1;maxWet=0;minBed=1;maxBed=0;minGrade=1;maxGrade=-1;
         sim.snapshot(particles);ground=sample();
@@ -172,7 +175,7 @@ struct Run {
         if(!paused)return false;
         const auto nextGoal=selectedGoal==TrialGoal::Race?TrialGoal::Survey:TrialGoal::Race;
         if(!trial.chooseGoal(nextGoal))return false;
-        selectedGoal=nextGoal;return true;
+        selectedGoal=nextGoal;paceReference=records.paceReference(trial);return true;
     }
     void advance(Controls controls){
         if(paused||trial.end!=End::Running){releaseRecovery();return;}
@@ -365,6 +368,12 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         b.text(18,y+65,r.trial.winchActive?L"WINCH: fixed basalt / release E to detach":r.recovery.anchor?L"WINCH: stopped or unsupported / release E":L"WINCH: aim at nearby basalt, stop, release and hold E",RGB(250,194,100),14,FW_BOLD);
     }
     auto name=profile(r.vehicle).name;
+    const auto delta=checkpointPaceDelta(r.trial,r.paceReference);
+    if(delta){
+        const std::wstring pace=std::wstring(name,name+strlen(name))+L" / Prior PB pace G"+std::to_wstring(r.trial.next)+L" "+
+            (*delta>=0?L"+":L"")+decimal(*delta*stepTime,2)+L"s"+(r.trial.retainedTerrain?L" (retained)":L"");
+        b.text(18,y+87,pace,*delta<0?RGB(101,230,170):*delta>0?RGB(250,194,100):RGB(164,211,204),14,FW_BOLD);
+    }else
     b.text(18,y+87,std::wstring(name,name+strlen(name))+(r.vehicle==Vehicle::MarshCrawler?L" / cycling tread pads / V switches fresh":profile(r.vehicle).wheels?L" / four real kinematic tires / V switches fresh":L" / L retains terrain after finish"),RGB(252,191,100),14,FW_BOLD);
     std::wstring times=L"Splits";
     int last=0;
