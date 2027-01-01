@@ -76,7 +76,11 @@ static_assert(workshopSnowMaterial<kMaxMaterials);
 inline constexpr bool groundMaterial(uint32_t m){return m<=2||m==workshopSnowMaterial;}
 inline constexpr bool softGroundMaterial(uint32_t m){return m==1||m==workshopSnowMaterial;}
 // Direction is the high end of an authored finite loose-stock ramp.
-enum class PatchProfile { Flat, RiseEast, RiseSouth, RiseWest, RiseNorth };
+enum class PatchProfile { Flat, RiseEast, RiseSouth, RiseWest, RiseNorth, ChannelEastWest, ChannelNorthSouth };
+inline constexpr bool channelProfile(PatchProfile p){return p==PatchProfile::ChannelEastWest||p==PatchProfile::ChannelNorthSouth;}
+inline constexpr int patchMaxLayers(PatchProfile p){return channelProfile(p)?10:5;}
+inline constexpr PatchProfile nextPatchProfile(PatchProfile p){return static_cast<PatchProfile>((int(p)+1)%7);}
+
 struct TerrainPatch {
     float x=0,z=0,radius=.55f;
     PatchMaterial material=PatchMaterial::Off;
@@ -95,6 +99,13 @@ struct TerrainPatch {
     }
     int depthAt(float px,float pz)const {
         if(shape==PatchProfile::Flat)return layers;
+        if(channelProfile(shape)){
+            // A low central lane and two finite loose shoulders; oriented
+            // along the named axis. Nothing is pinned or added below the floor.
+            const float cross=std::abs(shape==PatchProfile::ChannelEastWest?pz-z:px-x)/radius;
+            const float shoulder=std::clamp((cross-.20f)/.80f,0.f,1.f);
+            return 1+int(std::floor(shoulder*(layers-1)+.5f));
+        }
         const auto direction=riseDirection();
         const float along=((px-x)*direction[0]+(pz-z)*direction[1])/radius;
         const float fraction=std::clamp((along+1.f)*.5f,0.f,1.f);
@@ -165,8 +176,8 @@ struct WorkshopRoute {
         for(unsigned i=0;i<patches.size();++i){
             const auto& p=patches[i];
             if(!std::isfinite(p.x)||!std::isfinite(p.z)||!std::isfinite(p.radius)||
-               p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>5||
-               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>4)return false;
+               p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>patchMaxLayers(p.shape)||
+               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>6)return false;
             const float margin=p.radius+.18f;
             if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
                ((defaultSpawn()||p.material!=PatchMaterial::Off)&&

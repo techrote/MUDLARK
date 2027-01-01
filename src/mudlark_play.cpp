@@ -264,7 +264,15 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         const COLORREF color=selected==i+5?RGB(255,255,255):patch.material==PatchMaterial::Snow?RGB(180,225,247):patch.material==PatchMaterial::Clay?RGB(219,139,100):RGB(222,194,122);
         ring({patch.x,patch.z,patch.radius,"PATCH"},color);
         auto q=p(patch.x,.38f,patch.z);
-        if(patch.shape!=PatchProfile::Flat){
+        if(channelProfile(patch.shape)){
+            const bool ew=patch.shape==PatchProfile::ChannelEastWest;
+            const float span=patch.radius*.72f,offset=patch.radius*.28f;
+            for(float sign:{-1.f,1.f}){
+                auto a=p(patch.x+(ew?-span:sign*offset),.38f,patch.z+(ew?sign*offset:-span));
+                auto z=p(patch.x+(ew? span:sign*offset),.38f,patch.z+(ew?sign*offset: span));
+                b.line(a,z,color,2);
+            }
+        }else if(patch.shape!=PatchProfile::Flat){
             const auto d=patch.riseDirection();const float span=patch.radius*.65f;
             auto low=p(patch.x-d[0]*span,.38f,patch.z-d[1]*span);
             auto high=p(patch.x+d[0]*span,.38f,patch.z+d[1]*span);
@@ -307,7 +315,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
     b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Route goal   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
-    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Ramp   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Shape   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -319,7 +327,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     std::wstring workshopNote=note;
     if(r.workshop&&r.paused&&selected>=5&&selected<8){
         const auto& patch=r.layout.patches[selected-5];
-        constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N"};
+        constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N",L"CHANNEL E-W",L"CHANNEL N-S"};
         workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":patch.material==PatchMaterial::Snow?L"SNOW":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
     }
     if(r.workshop&&r.paused&&selected==8)
@@ -522,7 +530,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                     if(v->selected>=5&&v->selected<8&&(wp==VK_F6||wp==VK_F7||wp==VK_OEM_4||wp==VK_OEM_6)){
                         auto p=v->run.layout.patches[v->selected-5];
                         if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%4);
-                        else if(wp==VK_F7)p.shape=static_cast<PatchProfile>((int(p.shape)+1)%5);
+                        else if(wp==VK_F7){p.shape=nextPatchProfile(p.shape);p.layers=std::min(p.layers,patchMaxLayers(p.shape));}
                         else p.layers+=wp==VK_OEM_4?-1:1;
                         v->editPatch(p);return 0;
                     }
