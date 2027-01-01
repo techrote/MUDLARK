@@ -68,7 +68,13 @@ inline const auto& courseGates(Course c) { return c==Course::SiltSwitchback?silt
 inline Gate courseMarker(Course c) { return c==Course::SiltSwitchback?siltMarker:c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
 // Workshop patches replace finite loose grain columns at authored starts.
 // Disabled patches are inert; later slots would be ambiguous, so overlap is refused.
-enum class PatchMaterial { Off, Packed, Clay };
+enum class PatchMaterial { Off, Packed, Clay, Snow };
+// Slot 6 is reserved for existing held tread. Slot 7 fits the solver's
+// eight-material domain and is allocated only for a workshop snow recipe.
+constexpr uint32_t workshopSnowMaterial=7;
+static_assert(workshopSnowMaterial<kMaxMaterials);
+inline constexpr bool groundMaterial(uint32_t m){return m<=2||m==workshopSnowMaterial;}
+inline constexpr bool softGroundMaterial(uint32_t m){return m==1||m==workshopSnowMaterial;}
 // Direction is the high end of an authored finite loose-stock ramp.
 enum class PatchProfile { Flat, RiseEast, RiseSouth, RiseWest, RiseNorth };
 struct TerrainPatch {
@@ -160,7 +166,7 @@ struct WorkshopRoute {
             const auto& p=patches[i];
             if(!std::isfinite(p.x)||!std::isfinite(p.z)||!std::isfinite(p.radius)||
                p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>5||
-               int(p.material)<0||int(p.material)>2||int(p.shape)<0||int(p.shape)>4)return false;
+               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>4)return false;
             const float margin=p.radius+.18f;
             if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
                ((defaultSpawn()||p.material!=PatchMaterial::Off)&&
@@ -444,6 +450,14 @@ inline Scene overburden(const WorkshopRoute* layout=nullptr) {
     s.mat[0].friction=.68f; s.mat[0].rolling=.45f;
     auto& mud=s.mat[1]; mud.model=Model::Mud; mud.friction=.7f; mud.rolling=.3f;
     mud.density=1.18f; mud.yield=94.f; mud.stick=.18f; mud.stickBreak=.09f;
+    if(layout&&std::any_of(layout->patches.begin(),layout->patches.end(),[](const auto& p){return p.material==PatchMaterial::Snow;})){
+        s.matCount=int(workshopSnowMaterial)+1;
+        s.matName[workshopSnowMaterial]="Snow drift";
+        auto& snow=s.mat[workshopSnowMaterial];
+        snow.model=Model::Snow;snow.friction=.54f;snow.rolling=.24f;snow.density=.40f;
+        snow.stick=.08f;snow.stickBreak=.08f;
+        snow.color[0]=.84f;snow.color[1]=.93f;snow.color[2]=.97f;
+    }
     uint32_t rng=0x68bce129;
     auto add=[&](float x,float y,float z,float r,int material,bool pinned){
         rng=rng*1664525u+1013904223u;
@@ -465,7 +479,7 @@ inline Scene overburden(const WorkshopRoute* layout=nullptr) {
             // Consume original column's seed sequence even when replacing its
             // depth. Independent new seed keeps all untouched grains identical.
             for(int l=0;l<layers;++l)rng=rng*1664525u+1013904223u;
-            int material=patch->material==PatchMaterial::Clay?1:0;
+            int material=patch->material==PatchMaterial::Snow?int(workshopSnowMaterial):patch->material==PatchMaterial::Clay?1:0;
             const int depth=patch->depthAt(x,z);
             for(int l=0;l<depth;++l){
                 s.pos.push_back({x+(l&1)*.010f,grain+l*.046f,z,grain});

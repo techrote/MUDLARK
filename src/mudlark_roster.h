@@ -87,7 +87,7 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
     const float c=std::cos(t.heading),s=std::sin(t.heading);
     auto bin=[&](float x,float z){return std::clamp(int((x+reach)/(2*reach)*3),0,2)+3*std::clamp(int((z+reach)/(2*reach)*3),0,2);};
     for(const auto& p:grains){
-        if(p.material>2 || std::abs(p.position.x-t.pos.x)>.75f || std::abs(p.position.z-t.pos.z)>.75f)continue;
+        if(!groundMaterial(p.material) || std::abs(p.position.x-t.pos.x)>.75f || std::abs(p.position.z-t.pos.z)>.75f)continue;
         for(int i=0;i<wheelCount;++i){
             const auto q=poses[i].center;
             if(p.position.y>q.y+.10f)continue;
@@ -109,7 +109,7 @@ inline GroundFeedback measureWheels(const std::vector<ParticleSample>& grains,co
                     }
                 }
             }
-            if(x*x+z*z<=reach*reach){top[i][bin(x,z)]=std::max(top[i][bin(x,z)],y);++count[i];++total;wet+=p.material==1;}
+            if(x*x+z*z<=reach*reach){top[i][bin(x,z)]=std::max(top[i][bin(x,z)],y);++count[i];++total;wet+=softGroundMaterial(p.material);}
             for(int dir:{-1,1}){
                 const float f=x-dir*offset;
                 if(f*f+z*z<=reach*reach){auto* b=dir>0?forward[i]:backward[i];int k=bin(f,z);b[k]=std::max(b[k],y);}
@@ -155,7 +155,7 @@ inline GroundFeedback measureTracks(const std::vector<ParticleSample>& grains,co
     }
 
     for(const auto& p:grains){
-        if(p.material>2)continue;
+        if(!groundMaterial(p.material))continue;
         float dx=p.position.x-t.pos.x,dz=p.position.z-t.pos.z;
         if(std::abs(dx)>.75f||std::abs(dz)>.75f)continue;
         // Distance to the actual discrete native pad grains. Only underside
@@ -178,7 +178,7 @@ inline GroundFeedback measureTracks(const std::vector<ParticleSample>& grains,co
         float x=dx*c+dz*sn,z=dz*c-dx*sn;
         if(std::abs(x)>.44f||std::abs(std::abs(z)-v.halfTrack)>.145f)continue;
         int i=z>0?1:0,k=std::clamp(int((x+.44f)/.88f*5),0,4);
-        ++count[i];++bins[i][k];wet[i]+=p.material==1;
+        ++count[i];++bins[i][k];wet[i]+=softGroundMaterial(p.material);
 
     }
     float occupied[2]{};

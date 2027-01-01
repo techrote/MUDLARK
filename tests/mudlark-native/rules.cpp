@@ -212,6 +212,52 @@ int main() try {
         printf("terrain patch vehicle %d: wet/dry %.2f/%.2f, height %.3f/%.3f, speed %.3f/%.3f\n",int(vehicle),wet.wetFraction,dry.wetFraction,wet.surface,dry.surface,wetTrial.velocity,dryTrial.velocity);
     }
     printf("terrain scene wet/packed stock %zu/%zu, unchanged pins %zu\n",raisedScene.pos.size(),packedScene.pos.size(),a.size());
+    // New mixed-material authored stock. Same geometry as its matched
+    // packed control; only the intended column material changes.
+    WorkshopRoute snowRoute;
+    TerrainPatch snowPatch{-1.42f,-1.13f,.70f,PatchMaterial::Snow,4,PatchProfile::RiseEast};
+    require(snowRoute.setPatch(0,snowPatch)&&snowRoute.setPatch(1,{.95f,-.85f,.55f,PatchMaterial::Clay,3}),"independent mixed clay/snow workshop patches");
+    const auto mixed=workshopScene(snowRoute);const auto nativeFrost=frost();
+    const auto& snowMat=mixed.mat[workshopSnowMaterial];const auto& frostMat=nativeFrost.mat[1];
+    require(mixed.matCount==8&&snowMat.model==Model::Snow&&snowMat.friction==frostMat.friction&&snowMat.density==frostMat.density&&
+      snowMat.rolling==frostMat.rolling&&snowMat.stick==frostMat.stick&&snowMat.stickBreak==frostMat.stickBreak,"real existing native Snow constitutive material");
+    auto snowControl=snowRoute;auto packedSnow=snowPatch;packedSnow.material=PatchMaterial::Packed;
+    require(snowControl.setPatch(0,packedSnow),"matched packed recipe");
+    const auto packedSame=workshopScene(snowControl),mixedAgain=workshopScene(snowRoute);
+    require(packedSame.matCount==6&&mixed.pos.size()==packedSame.pos.size()&&mixed.phase==mixedAgain.phase,"no-snow material domain, equal depth stock, fresh snow phases");
+    unsigned snowCount=0,clayCount=0,pinsCount=0;
+    for(size_t i=0;i<mixed.pos.size();++i){
+        require(equalGrain(mixed.pos[i],packedSame.pos[i])&&equalGrain(mixed.pos[i],mixedAgain.pos[i]),"unchanged geometry and exact fresh recipe");
+        if((mixed.phase[i]&255u)==workshopSnowMaterial){
+            require((packedSame.phase[i]&255u)==0&&(mixed.phase[i]&~255u)==(packedSame.phase[i]&~255u)&&!(mixed.phase[i]&kFlagPinned),"snow replaces loose packed only");
+            ++snowCount;
+        }else require(mixed.phase[i]==packedSame.phase[i],"other phases and pins exact");
+        if((mixed.phase[i]&255u)==1)++clayCount;
+        if(mixed.phase[i]&kFlagPinned)++pinsCount;
+    }
+    require(snowCount>500&&clayCount>0&&pinsCount>0,"finite mixed stock");
+    std::stringstream snowSave;require(writeWorkshop(snowSave,snowRoute)&&snowSave.str().starts_with("MUDLARK_ROUTE_6\n"),"snow recipe version 6");
+    WorkshopRoute snowLoaded;require(readWorkshop(snowSave,snowLoaded)&&sameWorkshop(snowRoute,snowLoaded),"snow exact reopen");
+    auto mislabeled=snowSave.str();mislabeled[14]='5';std::istringstream falseV5(mislabeled);
+    require(!readWorkshop(falseV5,snowLoaded)&&sameWorkshop(snowRoute,snowLoaded),"old schema refuses snow transactionally");
+    std::stringstream packedSave;require(writeWorkshop(packedSave,snowControl)&&packedSave.str().starts_with("MUDLARK_ROUTE_5\n"),"legacy material write unchanged");
+    WorkshopHistory snowHistory;require(snowHistory.apply(snowControl)&&snowHistory.apply(snowRoute)&&snowHistory.undo()&&sameWorkshop(snowControl,snowHistory.current())&&
+      snowHistory.redo()&&sameWorkshop(snowRoute,snowHistory.current()),"snow edit reversible");
+    const auto snowSamples=samples(mixed),packedSamples=samples(packedSame);
+    for(auto vehicle:{Vehicle::SurveyBall,Vehicle::RidgeBuggy,Vehicle::MarshCrawler}){
+        Trial snowTrial,firmTrial;snowTrial.vehicle=firmTrial.vehicle=vehicle;
+        snowTrial.pos=firmTrial.pos={snowPatch.x,.36f,snowPatch.z};
+        auto take=[&](const auto& grains,const Trial& trial){return vehicle==Vehicle::MarshCrawler?measureTracks(grains,trial):vehicle==Vehicle::RidgeBuggy?measureWheels(grains,trial):measureGround(grains,trial.pos,trial.heading);};
+        const auto snowG=take(snowSamples,snowTrial),firmG=take(packedSamples,firmTrial);
+        require(snowG.samples>8&&snowG.samples==firmG.samples&&snowG.wetFraction>.9f&&firmG.wetFraction==0,"all three samplers recognize snow as soft stock, never discard");
+        for(int i=0;i<40;++i){snowTrial.advance({1,0,false},p,&snowG);firmTrial.advance({1,0,false},p,&firmG);}
+        require(firmTrial.velocity>snowTrial.velocity,"matched soft stock traction proxy response");
+        auto withVehicle=mixed;addVehicle(withVehicle,vehicle,Course::Overburden,&snowRoute);
+        require(withVehicle.matCount==8&&withVehicle.mat[workshopSnowMaterial].model==Model::Snow&&
+          (vehicle==Vehicle::SurveyBall||withVehicle.mat[tireMaterial].model!=Model::Snow),"snow never aliases held tread");
+        printf("mixed snow vehicle %d: soft %.2f vs %.2f, speed %.3f/%.3f\n",int(vehicle),snowG.wetFraction,firmG.wetFraction,snowTrial.velocity,firmTrial.velocity);
+    }
+    printf("mixed snow actual authored stock: %zu, snow %u clay %u pins %u\n",mixed.pos.size(),snowCount,clayCount,pinsCount);
     // Actual loose native ramp columns, not a visual sloping mesh. The flat
     // control retains a uniform depth; mirrored stock should reverse the live
     // sampler's high lip without modifying unrelated pins or vehicle policy.

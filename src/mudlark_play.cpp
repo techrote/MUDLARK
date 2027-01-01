@@ -261,7 +261,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(r.workshop&&r.paused)for(unsigned i=0;i<r.layout.patches.size();++i){
         const auto& patch=r.layout.patches[i];
         if(patch.material==PatchMaterial::Off&&selected!=i+5)continue;
-        const COLORREF color=selected==i+5?RGB(255,255,255):patch.material==PatchMaterial::Clay?RGB(219,139,100):RGB(222,194,122);
+        const COLORREF color=selected==i+5?RGB(255,255,255):patch.material==PatchMaterial::Snow?RGB(180,225,247):patch.material==PatchMaterial::Clay?RGB(219,139,100):RGB(222,194,122);
         ring({patch.x,patch.z,patch.radius,"PATCH"},color);
         auto q=p(patch.x,.38f,patch.z);
         if(patch.shape!=PatchProfile::Flat){
@@ -320,7 +320,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(r.workshop&&r.paused&&selected>=5&&selected<8){
         const auto& patch=r.layout.patches[selected-5];
         constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N"};
-        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
+        workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":patch.material==PatchMaterial::Snow?L"SNOW":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
     }
     if(r.workshop&&r.paused&&selected==8)
         workshopNote=L"START: click clear dry ground; +/- rotate 45 degrees. "+std::to_wstring(r.layout.spawnFacing*45)+L" deg. "+note;
@@ -338,9 +338,9 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(!r.workshop&&(r.recordBlocked||r.recordSaveFailed))b.text(std::max(w-264,20),y+111,L"RECORD NOT SAVED / SESSION ONLY",RGB(250,194,100),12,FW_BOLD);
     else if(record&&!r.workshop)b.text(std::max(w-264,20),y+111,(r.newBest?L"NEW BEST  ":(r.recordFiles&&!r.recordBlocked&&!r.recordSaveFailed?L"LOCAL BEST  ":L"SESSION BEST  "))+decimal(record*stepTime)+L"s",RGB(101,230,170),14,FW_BOLD);
     int bx=std::max(w-264,20);b.text(bx,y+10,L"SPEED "+decimal(std::abs(r.trial.velocity),2)+L" m/s",RGB(180,223,223),16,FW_BOLD);
-    b.text(bx,y+37,(r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
+    b.text(bx,y+37,(r.workshop?std::wstring(L"Soft stock "):r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
     b.text(bx,y+84,(r.trial.handbrakeActive?L"REAR BRAKE  ":r.trial.scrubActive?L"SCRUB  ":r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
-    if(r.course==Course::BenchCollapse)b.text(bx,y+63,r.trial.next?L"HIGH BENCH CLEARED":(r.ground.samples>=8&&r.ground.surface>=.21f&&r.trial.pos.y>=.43f?L"SUPPORT OK":L"LOW SUPPORT / SHOULDER"),r.trial.next?RGB(101,230,170):RGB(250,194,100),13,FW_BOLD);else if(r.course==Course::SpillApron)b.text(bx,y+63,L"Spoil F "+decimal(r.ground.frontObstruction*100,0)+L"% / R "+decimal(r.ground.rearObstruction*100,0)+L"%",RGB(176,201,204),13);else if(r.vehicle==Vehicle::MarshCrawler)b.text(bx,y+63,L"Clay/Pad L "+decimal(r.ground.leftWet*100,0)+L"%/"+decimal(r.ground.leftContact*4,0)+L" R "+decimal(r.ground.rightWet*100,0)+L"%/"+decimal(r.ground.rightContact*4,0),RGB(176,201,204),13); else if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
+    if(r.course==Course::BenchCollapse)b.text(bx,y+63,r.trial.next?L"HIGH BENCH CLEARED":(r.ground.samples>=8&&r.ground.surface>=.21f&&r.trial.pos.y>=.43f?L"SUPPORT OK":L"LOW SUPPORT / SHOULDER"),r.trial.next?RGB(101,230,170):RGB(250,194,100),13,FW_BOLD);else if(r.course==Course::SpillApron)b.text(bx,y+63,L"Spoil F "+decimal(r.ground.frontObstruction*100,0)+L"% / R "+decimal(r.ground.rearObstruction*100,0)+L"%",RGB(176,201,204),13);else if(r.vehicle==Vehicle::MarshCrawler)b.text(bx,y+63,(r.workshop?std::wstring(L"Soft/Pad L "):std::wstring(L"Clay/Pad L "))+decimal(r.ground.leftWet*100,0)+L"%/"+decimal(r.ground.leftContact*4,0)+L" R "+decimal(r.ground.rightWet*100,0)+L"%/"+decimal(r.ground.rightContact*4,0),RGB(176,201,204),13); else if(r.previousTicks)b.text(bx,y+63,L"Prior "+decimal(r.previousTicks*stepTime)+L" s"+(r.course==Course::Overburden?L"":L"   Grade "+decimal(r.ground.grade*100,0)+L"%"),RGB(176,201,204),13); else if(r.course!=Course::Overburden)b.text(bx,y+63,L"Grade "+decimal(r.ground.grade*100,0)+L"%",RGB(176,201,204),13);
     else { b.fill(bx,y+62,220,6,RGB(49,58,60));b.fill(bx,y+62,int(220*r.ground.wetFraction),6,RGB(151,92,49)); }
 }
 struct Input{
@@ -521,7 +521,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                         else{auto p=v->run.layout.patches[v->selected-5];p.radius+=d;v->editPatch(p);}return 0;}
                     if(v->selected>=5&&v->selected<8&&(wp==VK_F6||wp==VK_F7||wp==VK_OEM_4||wp==VK_OEM_6)){
                         auto p=v->run.layout.patches[v->selected-5];
-                        if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%3);
+                        if(wp==VK_F6)p.material=static_cast<PatchMaterial>((int(p.material)+1)%4);
                         else if(wp==VK_F7)p.shape=static_cast<PatchProfile>((int(p.shape)+1)%5);
                         else p.layers+=wp==VK_OEM_4?-1:1;
                         v->editPatch(p);return 0;
