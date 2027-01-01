@@ -1,0 +1,10 @@
+# Rut Ascent Bank Run — 2027-01-01 20:27 hourly
+
+Exact #1 predecessor 9543d9c860aa2fe77cb5496c5d070ba4ee551d50. Distinct optional technique trial on the actual Rut Ascent course (4), fresh Survey Ball, ordinary Race goal. Press G for low range at the clay bank. Make .20m of new eastward progress against actual measured rim resistance >= .12 before BENCH; return to high range after BENCH and sustain .85m of forward movement on measured <=15% wet stock with speed >=1.4m/s; then complete all four existing gates. Live HUD states the current target, measured progress, optional miss, and successful finish. An ordinary valid race and existing PB still count if the side objective is missed. Retry/reset starts a new optional attempt only when fresh; retained stock, Survey, workshop, other vehicle/course and Field Circuit unchanged. No changes to terrain stock, controller, contact response, records identity or file format. Sampling is the existing native grain feedback, not a true chassis force solve.
+
+Native MSVC focused host witness uses the original actual rutAscent() finite scene 27,691 authored particles, measureGround() and production Trial controller at 60Hz. Static authored snapshots only, not live settled GPU:
+- Low before first gate/high after: peak measured load 1.000, 64 low-range ticks, .2000m bank / .8500m sprint, four gates, 471 ticks, full optional success.
+- High-only: same actual course, peak load 1.000, four gates 482 ticks, no bank/sprint qualification, ordinary record accepted.
+- Low-only: four gates 749 ticks, .2000m bank, no qualifying sprint, ordinary record accepted.
+- Real stationary low-range control 120 ticks yields no distance. Duplicate observer tick, Survey/retained/workshop/other vehicle restrictions and fresh reset pass. Existing CI host rules invokes the new witness; tested focused --bank-run only, no repeated older route matrix.
+- Exact new Win32/GDI viewer translation unit compiled against existing CUDA12 toolkit, no owner foreground or GPU lease (sample 13%/2112MiB); current actual native dynamic ground/HUD remains unqualified, not a human driving or force-solve claim.
