@@ -343,7 +343,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(r.workshop)b.text(std::max(w-264,20),11,r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD INSPECTION":r.layout.surveyRule==SurveyRule::BeforeFinish?L"SURVEY / BEFORE FINISH":L"RACE / OPTIONAL",RGB(240,194,100),13,FW_BOLD);
     else b.text(std::max(w-264,20),11,
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
-    b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Route goal   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive  A/D Steer  Space Brake  G Range  B Scrub/Pivot  H Rear brake  E Ball winch  Tab/C View":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub/Pivot   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
+    b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Goal   Y/U Copy/Paste   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive  A/D Steer  Space Brake  G Range  B Scrub/Pivot  H Rear brake  E Ball winch  Tab/C View":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub/Pivot   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
     b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Shape   F8 Footprint   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
@@ -476,6 +476,22 @@ struct Window{
         return true;
     }
 
+    // Session-local recipe clipboard, never a live terrain/score snapshot.
+    std::optional<TerrainPatch> patchClipboard;
+    bool copyPatch(){
+        if(!run.workshop||!run.paused||selected<5||selected>=8)return false;
+        const auto& p=run.layout.patches[selected-5];
+        if(p.material==PatchMaterial::Off){note=L"Select an active patch to copy.";return false;}
+        patchClipboard=p;note=L"Patch recipe copied. Select destination, U to paste.";return true;
+    }
+    bool pastePatch(){
+        if(!run.workshop||!run.paused||selected<5||selected>=8)return false;
+        if(!patchClipboard){note=L"Y copies the selected active patch first.";return false;}
+        auto next=pastePatchRecipe(run.layout,selected-5,*patchClipboard);
+        if(!next){note=L"Paste refused: bounds, start or active patch overlap.";return false;}
+        if(!history.apply(*next)){note=L"Patch unchanged.";return false;}
+        restoreRecipe();note=L"Patch pasted at destination; Z undoes one edit.";return true;
+    }
     bool editPatch(TerrainPatch candidate){
         if(!run.workshop||!run.paused||selected<5||selected>=8)return false;
         auto next=run.layout;
@@ -563,6 +579,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(v->run.workshop&&v->run.paused){
                     if(wp=='9'){v->loadBankSurvey();return 0;}
                     if(wp=='M'){v->editSurveyRule();return 0;}
+                    if(wp=='Y'||wp=='U'){if(wp=='Y')v->copyPatch();else v->pastePatch();return 0;}
                     if(wp=='Z'||wp=='X'){v->stepHistory(wp=='X');return 0;}
                     if(wp=='J'||wp=='K'){v->selected=(v->selected+(wp=='J'?8:1))%9;v->note.clear();return 0;}
                     if(wp==VK_OEM_PLUS||wp==VK_ADD||wp==VK_OEM_MINUS||wp==VK_SUBTRACT){float d=(wp==VK_OEM_PLUS||wp==VK_ADD)?.05f:-.05f;

@@ -294,7 +294,52 @@ static void pivotScrubWitness(){
     printf("Pivot scrub actual seed: %zu grains, lane contact %.2f/%.2f; pivot %.3f rad vs ordinary %.3f rad; centred, opposed tread; pose-resample %u active ticks / %.3f rad\n",
         scene.pos.size(),contact.leftContact,contact.rightContact,pivot.heading,ordinary.heading,active,live.heading);
 }
+static void patchCopyWitness(){
+    using namespace mudlark;
+    WorkshopRoute route;
+    TerrainPatch snow{-1.42f,-1.13f,.78f,PatchMaterial::Snow,9,PatchProfile::ChannelEastWest,PatchFootprint::LongEastWest};
+    require(route.setPatch(0,snow),"source deep snow valid");
+    const auto target=route.patches[2];
+    auto copied=pastePatchRecipe(route,2,snow);
+    require(copied.has_value(),"paste at selected destination");
+    const auto& p=copied->patches[2];
+    require(p.x==target.x&&p.z==target.z&&p.radius==snow.radius&&p.material==snow.material&&p.layers==snow.layers&&p.shape==snow.shape&&p.footprint==snow.footprint,"all settings copied, destination centre preserved");
+    require(route.patches[2].material==PatchMaterial::Off&&copied->patches[0].material==snow.material,"copy is non-mutating and source retained");
+    require(p.depthAt(p.x,p.z)==snow.depthAt(snow.x,snow.z)&&p.depthAt(p.x,p.z+p.radiusZ()*.9f)==snow.depthAt(snow.x,snow.z+snow.radiusZ()*.9f),"same physical profile at destination");
+    require(!pastePatchRecipe(route,3,snow)&&!pastePatchRecipe(route,2,target),"invalid index and disabled source refused");
+    auto blocked=route;
+    require(blocked.setPatch(1,{1.60f,.95f,.30f,PatchMaterial::Packed,3}),"legal nearby obstruction");
+    require(!pastePatchRecipe(blocked,2,snow),"oversized destination overlap refused");
+    WorkshopHistory history;
+    require(history.apply(route)&&history.apply(*copied),"paste one undo edit");
+    require(history.undo()&&sameWorkshop(history.current(),route)&&history.canRedo(),"undo restores prior recipe");
+    require(history.redo()&&sameWorkshop(history.current(),*copied),"redo restores paste exactly");
+    std::stringstream file;
+    WorkshopRoute reopened;
+    require(writeWorkshop(file,*copied)&&readWorkshop(file,reopened)&&sameWorkshop(reopened,*copied),"existing format preserves exact recipe");
+    auto before=workshopScene(route), after=workshopScene(*copied), fresh=workshopScene(reopened);
+    require(after.phase==fresh.phase&&after.pos.size()==fresh.pos.size(),"exact regenerated stock census");
+    auto particle=[](Vec4 x,Vec4 y){return x.x==y.x&&x.y==y.y&&x.z==y.z&&x.w==y.w;};
+    for(size_t i=0;i<after.pos.size();++i)require(particle(after.pos[i],fresh.pos[i]),"exact regenerated grain positions");
+    auto count=[&](const Scene& scene,const TerrainPatch& patch){unsigned n=0;
+        for(size_t i=0;i<scene.pos.size();++i)if((scene.phase[i]&255u)==workshopSnowMaterial&&std::hypot(scene.pos[i].x-patch.x,scene.pos[i].z-patch.z)<patch.radius+.02f)++n;
+        return n;
+    };
+    auto a=count(before,snow),b=count(after,snow),dest=count(after,p);
+    require(a>100&&a==b&&count(before,p)==0&&dest>100,"new finite snow stock and original snow preserved");
+    auto stable=[&](const Scene& scene){std::vector<std::pair<Vec4,uint32_t>> result;
+        for(size_t i=0;i<scene.pos.size();++i)if((scene.phase[i]&kFlagPinned)||std::hypot(scene.pos[i].x-p.x,scene.pos[i].z-p.z)>p.radius+.02f)result.emplace_back(scene.pos[i],scene.phase[i]);
+        return result;
+    };
+    auto x=stable(before),y=stable(after); unsigned pins=0;
+    require(x.size()==y.size(),"outside stock census exact");
+    for(size_t i=0;i<x.size();++i){require(particle(x[i].first,y[i].first)&&x[i].second==y[i].second,"outside/pinned stock exact");pins+=bool(x[i].second&kFlagPinned);}
+    require(pins==5116,"all original pins exact");
+    printf("Patch copy: source %u/%u snow, destination %u snow, stock %zu/%zu, %u pins exact; 17 grouped checks plus per-grain checks\n",a,b,dest,before.pos.size(),after.pos.size(),pins);
+}
+
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--patch-copy"){patchCopyWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--pivot-scrub"){pivotScrubWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--radial"){radialWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--recovery"){recoveryWitness();return 0;}
@@ -959,6 +1004,7 @@ int main(int argc,char** argv) try {
     for(int i=0;i<40;++i){variant.patches[0].shape=i%2?PatchProfile::RiseEast:PatchProfile::RiseNorth;require(hist.apply(variant),"bounded history edit");}
     unsigned undoCount=0;while(hist.undo())++undoCount;
     require(undoCount==32,"history bounded to 32 undo steps");
+    patchCopyWitness();
     channelWitness();
     return 0;
 } catch(const std::exception& x){fprintf(stderr,"%s\n",x.what()); return 1;}

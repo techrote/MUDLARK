@@ -79,6 +79,16 @@ inline std::optional<WorkshopRoute> pointerPlacement(const WorkshopRoute& r,unsi
     if(!valid)return std::nullopt;
     return next;
 }
+// A recipe stamp copies authored settings, not the source location or
+// live grain positions. Apply at the selected destination and validate the
+// complete recipe: an oversized stamp cannot overlap another active patch.
+inline std::optional<WorkshopRoute> pastePatchRecipe(const WorkshopRoute& route,unsigned destination,const TerrainPatch& source){
+    if(destination>=route.patches.size()||source.material==PatchMaterial::Off)return std::nullopt;
+    auto next=route;auto patch=source;
+    patch.x=route.patches[destination].x;patch.z=route.patches[destination].z;
+    if(!next.setPatch(destination,patch))return std::nullopt;
+    return next;
+}
 class WorkshopHistory {
     static constexpr size_t capacity=33;
     std::vector<WorkshopRoute> states{WorkshopRoute{}};
