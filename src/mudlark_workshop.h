@@ -6,6 +6,7 @@
 #include <limits>
 #include <locale>
 #include <ostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -44,6 +45,34 @@ inline bool sameWorkshop(const WorkshopRoute& a,const WorkshopRoute& b){
         if(x.x!=y.x||x.z!=y.z||x.radius!=y.radius||x.material!=y.material||x.layers!=y.layers||x.shape!=y.shape)return false;
     }
     return true;
+}
+// Select only visible authored objects. Closest centre wins inside its
+// actual ring, exact ties favor the current selection (otherwise first).
+inline Gate pointerTarget(const WorkshopRoute& r,unsigned i){
+    if(i<5)return r.at(i);
+    if(i<8){const auto& p=r.patches[i-5];return {p.x,p.z,p.radius,"PATCH"};}
+    return {r.spawnX,r.spawnZ,.43f,"START"};
+}
+inline std::optional<unsigned> workshopPick(const WorkshopRoute& r,unsigned selected,float x,float z){
+    if(!std::isfinite(x)||!std::isfinite(z))return std::nullopt;
+    std::optional<unsigned> best;float distance=std::numeric_limits<float>::infinity();
+    for(unsigned i=0;i<9;++i){
+        if(i>=5&&i<8&&r.patches[i-5].material==PatchMaterial::Off&&i!=selected)continue;
+        const auto g=pointerTarget(r,i);const float d=std::hypot(x-g.x,z-g.z);
+        if(d<=g.radius&&(d<distance||(d==distance&&i==selected))){best=i;distance=d;}
+    }
+    return best;
+}
+// Pure preview and click share the exact same validated recipe proposal.
+// No history, saved file, stock, simulation or scoring mutation here.
+inline std::optional<WorkshopRoute> pointerPlacement(const WorkshopRoute& r,unsigned selected,float x,float z){
+    if(selected>=9)return std::nullopt;
+    auto next=r;bool valid=false;
+    if(selected==8)valid=next.placeSpawn(x,z,r.spawnFacing);
+    else if(selected>=5){auto p=r.patches[selected-5];p.x=x;p.z=z;valid=next.setPatch(selected-5,p);}
+    else valid=next.place(selected,x,z,r.at(selected).radius);
+    if(!valid)return std::nullopt;
+    return next;
 }
 class WorkshopHistory {
     static constexpr size_t capacity=33;

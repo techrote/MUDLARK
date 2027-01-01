@@ -586,6 +586,17 @@ int main() try {
     require(endLock.end==End::Complete&&endLock.next==4&&endLock.surveyed&&endLock.ticks>endLockedTick&&!sampleScores.finish(endLock),
             "authored before-finish recovery completes, still unscored");
     printf("Workshop SURVEY policy: FINISH locked at %d; actual survey return completed %d ticks\n",endLockedTick,endLock.ticks);
+    WorkshopRoute cursor;
+    require(workshopPick(cursor,0,cursor.at(1).x,cursor.at(1).z)==1,"pointer selects actual gate");
+    require(workshopPick(cursor,0,cursor.spawnX,cursor.spawnZ)==8,"pointer selects actual start");
+    const auto hidden=cursor.patches[1];require(!workshopPick(cursor,0,hidden.x,hidden.z),"pointer excludes hidden OFF patch");
+    require(workshopPick(cursor,6,hidden.x,hidden.z)==6,"pointer admits visible selected OFF patch");
+    auto proposal=pointerPlacement(cursor,8,-3.55f,.85f);
+    require(proposal&&proposal->spawnX==-3.55f&&proposal->spawnZ==.85f&&cursor.defaultSpawn(),"pure pointer placement agrees without mutating recipe");
+    require(!pointerPlacement(cursor,8,0,.2f)&&!pointerPlacement(cursor,0,maxX,0)&&!pointerPlacement(cursor,9,0,0),"invalid pointer placements refuse");
+    require(pointerPlacement(cursor,1,cursor.at(1).x,cursor.at(1).z)&&sameWorkshop(*pointerPlacement(cursor,1,cursor.at(1).x,cursor.at(1).z),cursor),"pointer no-op deterministic");
+    auto patchProposal=pointerPlacement(cursor,5,-1.15f,-1.05f);
+    require(patchProposal&&patchProposal->patches[0].x==-1.15f&&patchProposal->patches[0].material==PatchMaterial::Off,"patch placement retains shape/material");
     WorkshopHistory hist;WorkshopRoute initialHistory=hist.current();
     auto variant=initialHistory;require(variant.setPatch(0,TerrainPatch{-1.42f,-1.13f,.7f,PatchMaterial::Clay,5,PatchProfile::RiseEast}),"history patch valid");
     require(!hist.dirty()&&!hist.canUndo()&&!hist.canRedo(),"history baseline");

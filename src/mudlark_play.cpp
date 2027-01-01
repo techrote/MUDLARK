@@ -172,7 +172,8 @@ struct Run {
 std::wstring decimal(float f,int digits=1){
     wchar_t buf[48]{};swprintf_s(buf,L"%.*f",digits,f);return buf;
 }
-void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const std::wstring& note=L"",const std::wstring& slotHeader=L""){
+struct PointerGhost {float x,z,radius;bool valid,changed;};
+void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const std::wstring& note=L"",const std::wstring& slotHeader=L"",std::optional<PointerGhost> ghost=std::nullopt){
     int w=b.w,h=b.h; b.clear(RGB(15,21,24));
     Projection a{w,h,top,close,close?r.trial.pos:Vec3{0,0,0}};
     auto p=[&](float x,float y,float z){return a.point({x,y,z});};
@@ -264,6 +265,20 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         b.line(tip,p(pos.x+.39f*c+.13f*s,.38f,pos.z+.39f*s-.13f*c),color,3);
         b.text(center.x-24,center.y+24,L"START",color,13,FW_BOLD);
     }
+    if(ghost&&r.workshop&&r.paused&&top&&!close){
+        const auto& g=*ghost;
+        const COLORREF color=g.valid?RGB(110,244,175):RGB(255,100,92);
+        const POINT center=p(g.x,.38f,g.z);
+        POINT last=p(g.x+g.radius,.38f,g.z);
+        for(int i=1;i<=48;++i){
+            const float t=6.2831853f*i/48;const POINT q=p(g.x+g.radius*std::cos(t),.38f,g.z+g.radius*std::sin(t));
+            if(i%2)b.line(last,q,color,2);last=q;
+        }
+        b.line({center.x-7,center.y},{center.x+7,center.y},color,2);
+        b.line({center.x,center.y-7},{center.x,center.y+7},color,2);
+        const std::wstring label=!g.valid?L"REFUSED":g.changed?L"FIT / CLICK":L"UNCHANGED";
+        b.text(std::clamp<int>(int(center.x)+9,5,std::max(5,w-110)),std::clamp<int>(int(center.y)+11,88,std::max(88,h-158)),label,color,13,FW_BOLD);
+    }
     auto mq=p(marker.x,.38f,marker.z);b.text(mq.x-27,mq.y-25,L"SURVEY",RGB(113,192,247),13,FW_BOLD);
     int y=h-137;
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
@@ -273,7 +288,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
     b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Route goal   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
-    b.text(18,62,r.workshop?L"J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Ramp   [/] Depth   P Workshop   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Ramp   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -320,6 +335,27 @@ struct Input{
 struct Window{
     Run run;Input input; bool top=false,close=false;
     unsigned selected=0;std::wstring note;WorkshopHistory history;
+    std::optional<std::array<float,2>> pointer;
+    bool pointerEnabled()const{return run.workshop&&run.paused&&top&&!close;}
+    bool pickAt(float x,float z){
+        if(!pointerEnabled())return false;
+        auto hit=workshopPick(run.layout,selected,x,z);
+        if(!hit)return false;
+        selected=*hit;note=L"Selected by map; green ghost fits, red refuses.";return true;
+    }
+    std::optional<PointerGhost> ghost()const{
+        if(!pointerEnabled()||!pointer)return std::nullopt;
+        const float x=(*pointer)[0],z=(*pointer)[1];
+        const auto candidate=pointerPlacement(run.layout,selected,x,z);
+        return PointerGhost{x,z,pointerTarget(run.layout,selected).radius,bool(candidate),candidate&&!sameWorkshop(*candidate,run.layout)};
+    }
+    bool placeAt(float x,float z){
+        if(!pointerEnabled())return false;
+        auto candidate=pointerPlacement(run.layout,selected,x,z);
+        if(!candidate){note=L"Placement refused: bounds, start, objective or patch overlap.";return false;}
+        if(!history.apply(*candidate)){note=L"Placement unchanged.";return false;}
+        restoreRecipe();note=L"Placement accepted; fresh native stock rebuilt.";return true;
+    }
     // Slots are distinct recipe files, not live stock snapshots. Switching targets
     // does not change the active world or the existing authoring undo/redo tree.
     unsigned routeSlot=0;
@@ -351,7 +387,7 @@ struct Window{
         if(forward?history.redo():history.undo()){restoreRecipe();note=forward?L"Redo: fresh authored stock.":L"Undo: fresh authored stock.";}
         else note=forward?L"No redo available.":L"No undo available.";
     }
-    void enterWorkshop(){run.selectWorkshop();input.release();top=true;close=false;selected=0;inspectSlot();note=L"Workshop: edit route; M cycles goal; Enter test drive.";}
+    void enterWorkshop(){run.selectWorkshop();input.release();top=true;close=false;selected=0;pointer.reset();inspectSlot();note=L"Workshop: edit route; M cycles goal; Enter test drive.";}
     bool loadBankSurvey(){
         if(!run.workshop||!run.paused)return false;
         if(!history.apply(bankSurveySample())){note=L"Bank Survey sample already selected.";return false;}
@@ -426,24 +462,33 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{
             RECT rc{};GetClientRect(wnd,&rc);PAINTSTRUCT ps{};HDC target=BeginPaint(wnd,&ps);
-            if(rc.right>=700&&rc.bottom>=500){Bitmap b(rc.right,rc.bottom);render(b,v->run,v->top,v->close,v->selected,v->run.workshop?v->displayNote():v->note,v->run.workshop?v->slotLabel():L"");BitBlt(target,0,0,b.w,b.h,b.dc,0,0,SRCCOPY);}
+            if(rc.right>=700&&rc.bottom>=500){Bitmap b(rc.right,rc.bottom);render(b,v->run,v->top,v->close,v->selected,v->run.workshop?v->displayNote():v->note,v->run.workshop?v->slotLabel():L"",v->ghost());BitBlt(target,0,0,b.w,b.h,b.dc,0,0,SRCCOPY);}
             EndPaint(wnd,&ps);return 0;
         }
         case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={920,620};return 0;
         case WM_TIMER:v->update();InvalidateRect(wnd,nullptr,FALSE);return 0;
-        case WM_LBUTTONDOWN:
-            if(v->run.workshop&&v->run.paused&&v->top&&!v->close){
+        case WM_MOUSELEAVE:v->pointer.reset();return 0;
+        case WM_SIZE:v->pointer.reset();return 0;
+        case WM_MOUSEMOVE:
+        case WM_RBUTTONDOWN:
+        case WM_LBUTTONDOWN:{
+            v->pointer.reset();
+            if(v->pointerEnabled()){
                 RECT rc{};GetClientRect(wnd,&rc);
                 const short mx=short(LOWORD(lp)),my=short(HIWORD(lp));
-                if(my>87&&my<rc.bottom-137){
+                if(mx>=0&&mx<rc.right&&my>87&&my<rc.bottom-137){
                     Projection a{int(rc.right),int(rc.bottom),true,false,{0,0,0}};
                     const float x=(mx-a.w*.5f)/a.scale(),z=(my-a.h*.50f)/a.scale();
-                    const float radius=v->selected<5?v->run.layout.at(v->selected).radius:v->selected<8?v->run.layout.patches[v->selected-5].radius:.43f;
-                    v->edit(x,z,radius);
+                    v->pointer=std::array<float,2>{x,z};
+                    if(msg==WM_RBUTTONDOWN)v->pickAt(x,z);
+                    else if(msg==WM_LBUTTONDOWN)v->placeAt(x,z);
+                    TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT),TME_LEAVE,wnd,0};TrackMouseEvent(&tracking);
                 }
             }return 0;
+        }
         case WM_KEYDOWN:
             v->input.key(wp,true);if(!(lp&(1LL<<30))){
+                v->pointer.reset();
                 if(wp=='P'){v->enterWorkshop();return 0;}
                 if(v->run.workshop&&v->run.paused){
                     if(wp=='9'){v->loadBankSurvey();return 0;}
@@ -471,7 +516,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'){v->run.select(wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='T'&&v->run.retry()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
             }return 0;
         case WM_KEYUP:v->input.key(wp,false);return 0;
-        case WM_KILLFOCUS:v->input.release();v->run.paused=true;return 0;
+        case WM_KILLFOCUS:v->pointer.reset();v->input.release();v->run.paused=true;return 0;
         case WM_DESTROY:KillTimer(wnd,1);PostQuitMessage(0);return 0;
     }}catch(const std::exception& e){MessageBoxA(wnd,e.what(),"MUDLARK error",MB_OK|MB_ICONERROR);DestroyWindow(wnd);return 0;}
     return DefWindowProcW(wnd,msg,wp,lp);
@@ -845,6 +890,49 @@ int workshopStartWitness(){
         }
     }
     log<<"qualified=1\n";return 0;
+}
+int workshopPointerWitness(){
+    setFatalQuiet(true);Window w;Bitmap full(1280,820),compact(904,580);
+    std::ofstream log("mudlark-workshop-pointer-witness.txt");
+    int passed=0;
+    auto require=[&](bool q,const char* why){log<<(q?"PASS ":"FAIL ")<<why<<'\n';log.flush();if(!q)throw std::runtime_error(why);++passed;};
+    auto equal=[](const auto& a,const auto& b){if(a.size()!=b.size())return false;
+        for(size_t i=0;i<a.size();++i)if(a[i].id!=b[i].id||a[i].material!=b[i].material||
+          a[i].position.x!=b[i].position.x||a[i].position.y!=b[i].position.y||a[i].position.z!=b[i].position.z)return false;return true;};
+    w.enterWorkshop();w.run.selectVehicle(Vehicle::MarshCrawler);const auto base=w.run.initial;const auto recipe=w.run.layout;
+    require(w.pickAt(recipe.at(1).x,recipe.at(1).z)&&w.selected==1,"right pick CUT");
+    require(w.pickAt(recipe.survey.x,recipe.survey.z)&&w.selected==4,"right pick SURVEY");
+    require(w.pickAt(recipe.spawnX,recipe.spawnZ)&&w.selected==8,"right pick START");
+    require(!w.pickAt(4.54f,2.14f)&&w.selected==8,"blank right pick leaves selection");
+    require(!w.history.canUndo()&&sameWorkshop(recipe,w.run.layout)&&equal(base,w.run.initial),"all right picks preserve native recipe and stock");
+    w.pointer=std::array<float,2>{-3.55f,.85f};auto good=w.ghost();
+    require(good&&good->valid&&good->changed,"dry START preview valid");
+    render(full,w.run,true,false,w.selected,w.displayNote(),w.slotLabel(),good);require(full.save("workshop-pointer-fit.bmp"),"fit native GDI");
+    w.pointer=std::array<float,2>{0,.2f};auto bad=w.ghost();
+    require(bad&&!bad->valid&&!bad->changed,"wet START preview refused");
+    render(compact,w.run,true,false,w.selected,w.displayNote(),w.slotLabel(),bad);require(compact.save("workshop-pointer-refused.bmp"),"refused compact native GDI");
+    require(!w.placeAt(0,.2f)&&equal(base,w.run.initial)&&!w.history.canUndo(),"refused click non-mutating");
+    require(w.placeAt(-3.55f,.85f)&&w.history.canUndo(),"valid preview agrees with click");
+    const auto moved=w.run.initial;const auto placed=w.run.layout;
+    require(placed.spawnX==-3.55f&&placed.spawnZ==.85f&&w.run.trial.pos.x==placed.spawnX&&w.run.trial.pos.z==placed.spawnZ&&base.size()==moved.size(),"actual native start moved");
+    unsigned movedPads=0;bool otherIntact=true;
+    for(size_t i=0;i<base.size();++i){
+        const bool same=base[i].position.x==moved[i].position.x&&base[i].position.y==moved[i].position.y&&base[i].position.z==moved[i].position.z;
+        if(base[i].id!=moved[i].id||base[i].material!=moved[i].material)otherIntact=false;
+        if(base[i].material==tireMaterial){if(!same)++movedPads;}else if(!same)otherIntact=false;
+    }
+    require(otherIntact&&movedPads==120,"only 120 native tread pads moved; all finite terrain exact");
+    w.stepHistory(false);require(equal(base,w.run.initial)&&w.history.canRedo(),"one undo restores exact stock");
+    w.pointer=std::array<float,2>{recipe.spawnX,recipe.spawnZ};
+    auto unchanged=w.ghost();require(unchanged&&unchanged->valid&&!unchanged->changed,"unchanged preview");
+    require(!w.placeAt(recipe.spawnX,recipe.spawnZ)&&w.history.canRedo(),"no-op click preserves redo");
+    w.stepHistory(true);require(equal(moved,w.run.initial)&&sameWorkshop(placed,w.run.layout),"one redo restores exact stock");
+    w.selected=5;auto patch=w.run.layout.patches[0];patch.material=PatchMaterial::Clay;
+    require(w.editPatch(patch),"active patch fixture");
+    require(w.pickAt(patch.x,patch.z)&&w.selected==5,"right pick active patch");
+    w.selected=0;const auto off=w.run.layout.patches[1];require(!w.pickAt(off.x,off.z),"hidden OFF patch not picked");
+    w.run.paused=false;require(!w.pickAt(recipe.at(1).x,recipe.at(1).z)&&!w.ghost()&&!w.placeAt(-3.55f,.85f),"live pointer cannot edit");
+    log<<"checks="<<passed<<" base="<<base.size()<<" moved="<<moved.size()<<"\n";return 0;
 }
 int workshopSlotsWitness(){
     for(unsigned i=0;i<4;++i)if(std::filesystem::exists(Window::routeFiles[i])||std::filesystem::exists(Window::tempFiles[i]))return 4;
@@ -1556,6 +1644,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--workshop-pointer-witness")return workshopPointerWitness();
     if(std::wstring(args)==L"--workshop-slots-witness")return workshopSlotsWitness();
     if(std::wstring(args)==L"--workshop-field-witness")return workshopFieldWitness();
     if(std::wstring(args)==L"--workshop-start-witness")return workshopStartWitness();
@@ -1582,4 +1671,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
