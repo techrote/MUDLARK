@@ -288,7 +288,7 @@ struct Trial {
     bool handbrakeActive=false,winchActive=false;
     float winchSpeed=0;
     static constexpr float winchReach=1.80f, winchStop=.66f;
-    float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0; bool scrubActive=false;
+    float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0; bool scrubActive=false,pivotScrubActive=false;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
     bool surveyed=false;
@@ -331,7 +331,7 @@ struct Trial {
             else desired*=1.f-.75f*rim;
         }
         const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
-        scrubActive=false;handbrakeActive=false;winchActive=false;winchSpeed=0;
+        scrubActive=false;pivotScrubActive=false;handbrakeActive=false;winchActive=false;winchSpeed=0;
         if(vehicle==Vehicle::MarshCrawler){
             float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;
             float cap=controls.lowRange?v.lowSpeed:v.highSpeed-v.wetSpeedLoss*drag;
@@ -343,6 +343,13 @@ struct Trial {
             // Only nearby actual pads (or the solver floor) permit scrub drive;
             // no support means no artificial forward bite.
             scrubActive=controls.scrub&&!controls.brake&&std::abs(controls.drive)>.05f&&feedback&&feedback->contactSample;
+            // With B held and no throttle, steering requests a slow in-place
+            // recovery scrub. Both actual pad lanes must touch; the weaker
+            // contact sets the same magnitude for each opposed tread.
+            const bool pivotRequested=controls.scrub&&!controls.brake&&
+                std::abs(controls.drive)<=.05f&&std::abs(controls.steer)>.05f;
+            pivotScrubActive=pivotRequested&&feedback&&feedback->contactSample&&
+                feedback->leftContact>=.25f&&feedback->rightContact>=.25f;
             if(scrubActive){
                 limit=.42f;
                 drive=std::clamp(drive,-limit,limit);
@@ -366,6 +373,14 @@ struct Trial {
                 l*=std::min(1.f,feedback->leftContact*4.f);
                 r*=std::min(1.f,feedback->rightContact*4.f);
             }
+            if(pivotRequested){
+                // Refuse unsupported rotation rather than falling back to the
+                // ordinary kinematic pivot. Apply no asymmetric translation.
+                const float paired=pivotScrubActive?.30f*controls.steer*
+                    std::min(feedback->leftContact,feedback->rightContact)*
+                    (1.f-.30f*std::max(feedback->leftWet,feedback->rightWet)):0.f;
+                l=paired;r=-paired;
+            }
             leftTrack+=std::clamp(l-leftTrack,-rate,rate);rightTrack+=std::clamp(r-rightTrack,-rate,rate);
             velocity=(leftTrack+rightTrack)*.5f;
             heading=std::remainder(heading+std::clamp((leftTrack-rightTrack)/(2*v.halfTrack),-v.yaw,v.yaw)*grip*stepTime,6.2831853f);
@@ -373,6 +388,12 @@ struct Trial {
             // Wheels and legacy sphere retain their own policy; brake overrides B.
             float lSpin=scrubActive&&controls.scrubSpin&&feedback->leftContact>0 ? controls.drive*1.8f : 0.f;
             float rSpin=scrubActive&&controls.scrubSpin&&feedback->rightContact>0 ? controls.drive*1.8f : 0.f;
+            if(pivotScrubActive&&controls.scrubSpin){
+                // Real existing tread grips countercycle at bounded rate;
+                // spin is not added to the chassis translational velocity.
+                lSpin=controls.steer*1.8f*std::min(feedback->leftContact,feedback->rightContact);
+                rSpin=-lSpin;
+            }
             leftTravel=std::remainder(leftTravel+(leftTrack*stepTime/.24f+lSpin*stepTime),6.2831853f);
             rightTravel=std::remainder(rightTravel+(rightTrack*stepTime/.24f+rSpin*stepTime),6.2831853f);
             if(feedback){pitch+=std::clamp(feedback->pitch-pitch,-.025f,.025f);roll+=std::clamp(feedback->roll-roll,-.025f,.025f);}

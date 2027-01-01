@@ -249,11 +249,58 @@ static void recoveryWitness(){
     printf("Workshop winch host witness: stock %zu fixed anchor %u, distance %.4f -> %.4f, moving ticks %u, matched idle %.4f m\n",stock.size(),id,d0,d,moving,std::hypot(idle.pos.x-origin.x,idle.pos.z-origin.z));
 }
 
+static void pivotScrubWitness(){
+    using namespace mudlark;
+    const auto scene=overburden();
+    std::vector<ParticleSample> samples;
+    for(size_t i=0;i<scene.pos.size();++i){const auto p=scene.pos[i];samples.push_back({unsigned(i+1),{p.x,p.y,p.z},{},p.w,scene.phase[i]&255u,0});}
+    Trial seed;seed.vehicle=Vehicle::MarshCrawler;seed.pos=courseStart(Course::Overburden);
+    const auto contact=measureTracks(samples,seed);
+    require(contact.contactSample&&contact.leftContact>=.25f&&contact.rightContact>=.25f,"native authored dry start has two contacting tread lanes");
+    Trial pivot=seed,opposite=seed,noSpin=seed,ordinary=seed,unsupported=seed,oneSide=seed,air=seed,brake=seed;
+    SimParams params{};
+    auto missing=contact;missing.leftContact=missing.rightContact=0;
+    auto one=contact;one.rightContact=0;
+    Controls b{0,1,false,false,true};
+    auto reverse=b;reverse.steer=-1;
+    auto spinOff=b;spinOff.scrubSpin=false;
+    auto normal=b;normal.scrub=false;
+    auto stopped=b;stopped.brake=true;
+    for(int i=0;i<60;++i){
+        // Use a frozen real native seed reading for the matched controller
+        // comparison; actual dynamic pose-resampling is separate below.
+        pivot.advance(b,params,&contact);opposite.advance(reverse,params,&contact);
+        noSpin.advance(spinOff,params,&contact);ordinary.advance(normal,params,&contact);
+        unsupported.advance(b,params,&missing);oneSide.advance(b,params,&one);
+        air.advance(b,params,nullptr);brake.advance(stopped,params,&contact);
+    }
+    require(pivot.pivotScrubActive&&pivot.leftTrack>0&&pivot.rightTrack<0&&
+        std::abs(pivot.velocity)<1e-6f&&std::hypot(pivot.pos.x-seed.pos.x,pivot.pos.z-seed.pos.z)<1e-6f,"paired matched terrain pivot is stationary");
+    require(opposite.heading<-.12f&&pivot.heading>.12f&&std::abs(opposite.heading+pivot.heading)<1e-5f,"signed pivot steering");
+    require(std::abs(pivot.heading)<std::abs(ordinary.heading)&&!ordinary.pivotScrubActive,"scrub pivot slower than ordinary steering");
+    require(std::abs(pivot.heading-noSpin.heading)<1e-5f&&std::abs(std::remainder(pivot.leftTravel-noSpin.leftTravel,6.2831853f))>.25f&&std::abs(pivot.leftTravel+pivot.rightTravel)<1e-5f,"extra opposite grip travel is distinct from chassis yaw");
+    for(auto* t:{&unsupported,&oneSide,&air,&brake})require(!t->pivotScrubActive&&std::abs(t->heading)<1e-6f&&std::abs(t->velocity)<1e-6f&&std::abs(t->leftTravel)<1e-6f&&std::abs(t->rightTravel)<1e-6f,"paired contact and brake refusal");
+    require(!pivot.surveyed&&pivot.next==0&&pivot.end==End::Running,"stationary recovery cannot score");
+    Scene actual=scene;addVehicle(actual,Vehicle::MarshCrawler,Course::Overburden);
+    params=settings(actual);setVehiclePose(params,pivot);
+    require(params.gripCount==8&&!params.ball,"eight actual native tread grips remain authoritative");
+    Trial live=seed;unsigned active=0;
+    for(int i=0;i<60;++i){
+        auto sampled=measureTracks(samples,live);live.advance(b,params,&sampled);active+=live.pivotScrubActive;
+        setVehiclePose(params,live);
+    }
+    require(active>=12&&std::abs(live.heading)>.08f&&std::hypot(live.pos.x-seed.pos.x,live.pos.z-seed.pos.z)<1e-5f,"actual native seed pose-resampled pivot remains centred");
+    pivot.advance(normal,params,&contact);require(!pivot.pivotScrubActive,"release restores ordinary steering immediately");
+    printf("Pivot scrub actual seed: %zu grains, lane contact %.2f/%.2f; pivot %.3f rad vs ordinary %.3f rad; centred, opposed tread; pose-resample %u active ticks / %.3f rad\n",
+        scene.pos.size(),contact.leftContact,contact.rightContact,pivot.heading,ordinary.heading,active,live.heading);
+}
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--pivot-scrub"){pivotScrubWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--radial"){radialWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--recovery"){recoveryWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--footprint"){footprintWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--channel"){channelWitness();return 0;}
+    pivotScrubWitness();
     radialWitness();
     recoveryWitness();
     footprintWitness();

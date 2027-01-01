@@ -267,3 +267,7 @@ with --radial for measured real authored lattice stock, guarded v9 loading,
 and comparison of the production ground sampler against the flat control.
 The Windows GDI UI and actual CUDA settling/drive are not qualified for
 these two new shapes yet.
+
+### Marsh Crawler paired-contact recovery pivot
+
+Stop driving and hold **B + A/D** to slowly counter-scrub the actual tread grip commands in opposite directions. The weak side limits both opposed track commands; at least one sampled contacting pad on each lane is required. This deliberately trades yaw rate for bounded extra tread cycling without adding forward velocity. If either lane is unsupported, the held pivot request refuses instead of falling back to ordinary steering. Space overrides the scrub; releasing B returns ordinary controls. B with forward/reverse remains the existing slow directional tread scrub. This is a kinematic recovery experiment; the actual native controller has been compiled and the paired-contact logic verified on real authored seed samples, but a moving granular bed may respond differently and native CUDA use remains to be qualified.
