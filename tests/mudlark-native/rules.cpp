@@ -1,3 +1,4 @@
+#include "mudlark_bank_run.h"
 #include "drive.h"
 #include "mudlark_roster.h"
 #include "mudlark_workshop.h"
@@ -383,7 +384,40 @@ static void circuitWitness(){
     circuit.start();require(circuit.stage==0&&circuit.total()==0&&!circuit.complete(),"fresh restart has no earlier bank");
     circuit.cancel();require(!circuit.active&&!circuit.next()&&circuit.total()==0,"explicit course mode exit clears circuit only");
 }
+static void bankRunWitness(){
+    using namespace mudlark;
+ const Scene scene=rutAscent();
+ std::vector<ParticleSample> stock;
+ for(size_t j=0;j<scene.pos.size();++j){auto p=scene.pos[j];stock.push_back({unsigned(j+1),{p.x,p.y,p.z},{0,0,0},p.w,scene.phase[j]&255u,0});}
+ for(int mode=0;mode<3;++mode){
+  Trial t;t.course=Course::RutAscent;t.pos=courseStart(t.course);BankRun goal;goal.reset(t);
+  evidence::Drive pilot(false);SimParams sim;
+  float wetMax=0,loadMax=0;int lowTicks=0;
+  while(t.end==End::Running){
+   auto f=measureGround(stock,t.pos,t.heading);auto c=pilot.input(t);
+   c.lowRange=mode==0?t.next==0:mode==2;
+   if(t.next==0){loadMax=std::max(loadMax,rutResistance(f,c.drive));wetMax=std::max(wetMax,f.wetFraction);lowTicks+=c.lowRange;}
+   const auto q=t.pos;int g=t.next;t.advance(c,sim,&f);goal.observe(q,g,t,c,&f);
+   auto saved=goal;goal.observe(q,g,t,c,&f);require(goal.climb==saved.climb&&goal.sprint==saved.sprint,"duplicate tick ignored");
+  }
+  printf("mode %d stock %zu end %d gates %d ticks %d load %.3f wet %.3f lowTicks %d climb %.4f sprint %.4f complete %d missed %d\n",mode,stock.size(),int(t.end),t.next,t.ticks,loadMax,wetMax,lowTicks,goal.climb,goal.sprint,goal.complete,goal.missed);
+  require(t.end==End::Complete&&t.next==4,"ordinary route completes");
+  require(goal.complete==(mode==0),"only actual low range bank and high range dry sprint earns completion");
+  CourseRecords r;require(r.finish(t)&&r.time(t.course,t.vehicle)==t.ticks,"ordinary PB unchanged");
+ }
+ Trial idle;idle.course=Course::RutAscent;idle.pos=courseStart(idle.course);BankRun quiet;quiet.reset(idle);SimParams idleSim;
+ for(int i=0;i<120;++i){auto f=measureGround(stock,idle.pos,idle.heading);Controls c;c.lowRange=true;const auto before=idle.pos;idle.advance(c,idleSim,&f);quiet.observe(before,0,idle,c,&f);}
+ require(quiet.climb==0&&quiet.sprint==0&&!quiet.complete,"idle low range cannot award distance");
+ Trial t;t.course=Course::RutAscent;BankRun goal;t.retainedTerrain=true;goal.reset(t);require(!goal.active,"retained run excluded");
+ t.retainedTerrain=false;t.goal=TrialGoal::Survey;goal.reset(t);require(!goal.active,"survey excluded");
+ t.goal=TrialGoal::Race;t.vehicle=Vehicle::RidgeBuggy;goal.reset(t);require(!goal.active,"other vehicles unaffected");
+ t.vehicle=Vehicle::SurveyBall;t.workshop=true;goal.reset(t);require(!goal.active,"workshop excluded");
+ t.workshop=false;goal.reset(t);require(goal.active&&!goal.complete&&!goal.missed&&goal.climb==0&&goal.sprint==0,"fresh reset");
+
+}
+
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--bank-run"){bankRunWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--circuit"){circuitWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--patch-copy"){patchCopyWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--pivot-scrub"){pivotScrubWitness();return 0;}
@@ -391,6 +425,7 @@ int main(int argc,char** argv) try {
     if(argc==2&&std::string_view(argv[1])=="--recovery"){recoveryWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--footprint"){footprintWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--channel"){channelWitness();return 0;}
+    bankRunWitness();
     circuitWitness();
     pivotScrubWitness();
     radialWitness();

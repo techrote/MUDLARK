@@ -17,6 +17,7 @@
 #include "mudlark_workshop.h"
 #include "mudlark_records.h"
 #include "mudlark_recovery.h"
+#include "mudlark_bank_run.h"
 #include "fatal.h"
 #include "../tests/mudlark-native/drive.h"
 namespace {
@@ -104,6 +105,7 @@ struct Run {
     RecoveryHold recovery;
     CourseRecords records;
     FieldCircuit circuit;
+    BankRun bankRun;
     TrialGoal priorCircuitGoal=TrialGoal::Race;
     CheckpointTrace paceReference{}; // frozen before the run, even if it sets a new best
     bool recordFiles=false,recordBlocked=false,recordSaveFailed=false;
@@ -191,6 +193,7 @@ struct Run {
         releaseRecovery();
         newBest=false;trial={};trial.course=course;trial.vehicle=vehicle;trial.pos=workshop?layout.spawnPosition():courseStart(course);trial.heading=workshop?layout.spawnHeading():0;trial.workshop=workshop;trial.goal=workshop?TrialGoal::Race:selectedGoal;trial.retainedTerrain=lap>1||retries>0;trial.route=layout;
         paceReference=records.paceReference(trial);
+        bankRun.reset(trial);
         params=settings(scene);params.ballFrom=params.ballTo=trial.pos;setVehiclePose(params,trial);ticks=0;paused=true;lowRange=false;effort=0;
         minWet=1;maxWet=0;minBed=1;maxBed=0;minGrade=1;maxGrade=-1;
         sim.snapshot(particles);ground=sample();
@@ -199,7 +202,7 @@ struct Run {
         if(circuit.active||!paused)return false;
         const auto nextGoal=selectedGoal==TrialGoal::Race?TrialGoal::Survey:TrialGoal::Race;
         if(!trial.chooseGoal(nextGoal))return false;
-        selectedGoal=nextGoal;paceReference=records.paceReference(trial);return true;
+        selectedGoal=nextGoal;paceReference=records.paceReference(trial);bankRun.reset(trial);return true;
     }
     void advance(Controls controls){
         if(paused||trial.end!=End::Running){releaseRecovery();return;}
@@ -214,7 +217,9 @@ struct Run {
         controls.lowRange=lowRange;controls.scrubSpin=scrubSpin;
         effort=rutResistance(effective,controls.drive);
         const Vec3* anchor=recovery.update(scene,particles,trial,controls);
+        const auto before=trial.pos;const int priorGate=trial.next;
         trial.advance(controls,params,feedback?&effective:nullptr,anchor);
+        bankRun.observe(before,priorGate,trial,controls,feedback?&effective:nullptr);
         setVehiclePose(params,trial);
         sim.step(params,scene.substeps);++ticks;sim.snapshot(particles);
         if(trial.end==End::Complete){circuit.accept(trial);newBest=records.finish(trial);if(newBest)saveRecords();}
@@ -393,7 +398,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     }
     if(r.workshop&&r.paused&&selected==8)
         workshopNote=L"START: click clear dry ground; +/- rotate 45 degrees. "+std::to_wstring(r.layout.spawnFacing*45)+L" deg. "+note;
-    if(!(r.workshop&&!r.paused&&r.vehicle==Vehicle::SurveyBall&&r.recovery.held))b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):(r.trial.lockedGate(r.trial.next)?L"Gate locked: visit the blue survey marker, then return.":r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD: BENCH, survey, CUT, then finish. Unscored.":r.layout.surveyRule==SurveyRule::BeforeFinish?L"Survey before FINISH. Unscored.":L"Test drive: ordered gates and optional survey. Unscored.")):r.trial.needsSurvey()&&r.trial.next==3?L"Finish locked: return to the blue survey marker, then finish.":r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SiltSwitchback?L"Twin loose banks: alternate shoulders, then cut across the silt.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
+    if(!(r.workshop&&!r.paused&&r.vehicle==Vehicle::SurveyBall&&r.recovery.held))b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):(r.trial.lockedGate(r.trial.next)?L"Gate locked: visit the blue survey marker, then return.":r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD: BENCH, survey, CUT, then finish. Unscored.":r.layout.surveyRule==SurveyRule::BeforeFinish?L"Survey before FINISH. Unscored.":L"Test drive: ordered gates and optional survey. Unscored.")):r.trial.needsSurvey()&&r.trial.next==3?L"Finish locked: return to the blue survey marker, then finish.":r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SiltSwitchback?L"Twin loose banks: alternate shoulders, then cut across the silt.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?(r.bankRun.active? (r.bankRun.complete?L"BANK RUN COMPLETE / normal finish still counts":r.bankRun.missed?L"BANK RUN MISSED / normal race still counts":r.bankRun.climb<BankRun::climbGoal?L"BANK RUN: G low range, wet lip "+decimal(r.bankRun.climb,2)+L"/.20m":r.bankRun.sprint<BankRun::sprintGoal?L"BANK RUN: after BENCH, G high range dry "+decimal(r.bankRun.sprint,2)+L"/.85m":L"BANK RUN: technique clear; finish all four gates"):L"Wet lip: try scrub then low range, or steer around the mound."):L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
     if(r.workshop&&!r.paused&&r.vehicle==Vehicle::SurveyBall&&r.recovery.held){
         b.text(18,y+65,r.trial.winchActive?L"WINCH: fixed basalt / release E to detach":r.recovery.anchor?L"WINCH: stopped or unsupported / release E":L"WINCH: aim at nearby basalt, stop, release and hold E",RGB(250,194,100),14,FW_BOLD);
     }
