@@ -866,6 +866,59 @@ int workshopFieldWitness(){
     log<<"qualified=1"<<std::endl;return 0;
 }
 
+int workshopEllipseWitness(){
+    for(unsigned i=0;i<4;++i)if(std::filesystem::exists(Window::routeFiles[i])||std::filesystem::exists(Window::tempFiles[i]))return 4;
+    setFatalQuiet(true);Window w;Bitmap bmp(1280,820);std::ofstream log("mudlark-workshop-ellipse-witness.txt");
+    unsigned checks=0;auto require=[&](bool ok,const char* why){log<<(ok?"PASS ":"FAIL ")<<why<<std::endl;if(!ok)throw std::runtime_error(why);++checks;};
+    auto dist=[](Vec3 a,Vec3 b){return std::hypot(std::hypot(a.x-b.x,a.z-b.z),a.y-b.y);};
+    auto equal=[&](const auto& a,const auto& b){
+        if(a.size()!=b.size())return false;
+        for(size_t i=0;i<a.size();++i)if(a[i].id!=b[i].id||a[i].material!=b[i].material||dist(a[i].position,b[i].position)>1e-6f)return false;
+        return true;
+    };
+    WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=proc;cls.lpszClassName=L"MudlarkEllipseWitness";
+    require(RegisterClassW(&cls)!=0,"register actual hidden Win32 editor");
+    HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK offscreen workshop witness",WS_OVERLAPPEDWINDOW,0,0,1280,820,nullptr,nullptr,cls.hInstance,&w);
+    require(wnd!=nullptr&&!IsWindowVisible(wnd),"isolated window never shown");
+    auto key=[&](WPARAM code){SendMessageW(wnd,WM_KEYDOWN,code,0);SendMessageW(wnd,WM_KEYUP,code,0);};
+    auto capture=[&](const char* name){render(bmp,w.run,true,false,w.selected,w.displayNote(),w.slotLabel(),w.ghost());require(bmp.save(name),"native GDI capture");};
+    key('P');for(int i=0;i<5;++i)key('K');
+    require(w.run.workshop&&w.selected==5&&w.run.paused,"ordinary workshop and patch selection");
+    TerrainPatch bank{-1.42f,-1.13f,.78f,PatchMaterial::Clay,5,PatchProfile::RiseEast};
+    require(w.editPatch(bank),"author fixed clay/rise fixture");
+    const auto round=w.run.initial;const auto roundRecipe=w.run.layout;capture("ellipse-round.bmp");
+    key(VK_F8);const auto east=w.run.initial;const auto eastRecipe=w.run.layout;
+    require(eastRecipe.patches[0].footprint==PatchFootprint::LongEastWest&&!equal(round,east),"F8 east-west actual native rebuild");capture("ellipse-ew.bmp");
+    key(VK_F8);const auto north=w.run.initial;const auto northRecipe=w.run.layout;
+    require(northRecipe.patches[0].footprint==PatchFootprint::LongNorthSouth&&!equal(east,north),"F8 north-south actual native rebuild");capture("ellipse-ns.bmp");
+    require(round.size()>east.size()&&round.size()>north.size(),"rotated bank finite stock changes");
+    auto pins=[](const auto& stock){std::vector<Vec3> p;for(auto& a:stock)if(a.material>=2)p.push_back(a.position);return p;};
+    auto a=pins(round),b=pins(east),c=pins(north);bool same=a.size()==b.size()&&a.size()==c.size();
+    for(size_t i=0;i<a.size()&&same;++i)same=dist(a[i],b[i])<1e-6f&&dist(a[i],c[i])<1e-6f;
+    require(same&&a.size()==5116,"all native structural pin positions unchanged");
+    key(VK_F5);require(!w.history.dirty()&&w.slotRecipe&&sameWorkshop(*w.slotRecipe,northRecipe),"F5 saves selected elliptical recipe");
+    key(VK_F8);require(sameWorkshop(w.run.layout,roundRecipe)&&equal(round,w.run.initial),"F8 returns to exact round stock");
+    key('Z');require(sameWorkshop(w.run.layout,northRecipe)&&equal(north,w.run.initial),"ordinary undo restores elliptical stock");
+    key('X');require(equal(round,w.run.initial),"ordinary redo restores round stock");
+    key(VK_F9);require(!w.history.dirty()&&sameWorkshop(w.run.layout,northRecipe)&&equal(north,w.run.initial),"ordinary F9 opens exact elliptical stock");
+    key(VK_RETURN);require(!w.run.paused,"Enter drives ordinary test mode");
+    key(VK_F8);require(sameWorkshop(w.run.layout,northRecipe)&&equal(north,w.run.initial),"live F8 cannot mutate authored stock");
+    auto& r=w.run;Input keys;evidence::Drive pilot(false);pilot.route={{-2.2f,-.6f,.22f,"approach"},{bank.x,bank.z,.25f,"bank"}};
+    const auto start=r.trial.pos;unsigned peak=0;
+    for(unsigned i=0;i<240&&r.trial.end==End::Running&&pilot.target<pilot.route.size();++i){
+        auto q=pilot.input(r.trial);float phase=float((r.ticks*37)%100)/100.f;
+        keys.key('W',q.drive>.1f);keys.key('S',q.drive<-.1f);keys.key('A',q.steer<0&&phase<-q.steer);keys.key('D',q.steer>0&&phase<q.steer);keys.key(VK_SPACE,q.brake);
+        r.advance(keys.controls());peak=std::max(peak,r.sim.stats().awake);
+    }
+    std::vector<ParticleSample> moved,reset;r.sim.snapshot(moved,true);unsigned loose=0,pinsMoved=0;bool ids=moved.size()==north.size();
+    for(size_t i=0;i<moved.size()&&i<north.size();++i){ids=ids&&moved[i].id==north[i].id&&moved[i].material==north[i].material&&std::isfinite(moved[i].position.x+moved[i].position.y+moved[i].position.z);float delta=dist(moved[i].position,north[i].position);if(north[i].material>=2)pinsMoved+=delta>1e-5f;else loose+=delta>.06f;}
+    log<<"stock round/EW/NS "<<round.size()<<"/"<<east.size()<<"/"<<north.size()<<" pins "<<a.size()<<" ticks "<<r.ticks<<" distance "<<dist(start,r.trial.pos)<<" final x/z "<<r.trial.pos.x<<"/"<<r.trial.pos.z<<" target "<<pilot.target<<" peak awake "<<peak<<" loose moved "<<loose<<" pins moved "<<pinsMoved<<" bad "<<r.sim.stats().badParticles<<std::endl;
+    require(dist(start,r.trial.pos)>.5f&&loose>0&&ids&&!pinsMoved&&!r.sim.stats().badParticles,"ordinary actual CUDA drive with finite moving stock and unchanged pins");
+    capture("ellipse-driven.bmp");key('R');r.sim.snapshot(reset,true);
+    require(equal(north,reset)&&sameWorkshop(r.layout,northRecipe),"ordinary reset exact selected authored stock");
+    DestroyWindow(wnd);log<<"checks="<<checks<<std::endl;return 0;
+}
+
 int workshopStartWitness(){
     if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
     setFatalQuiet(true);Window w;Bitmap bmp(1280,820);
@@ -1768,6 +1821,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     if(std::wstring(args)==L"--workshop-pointer-witness")return workshopPointerWitness();
     if(std::wstring(args)==L"--workshop-slots-witness")return workshopSlotsWitness();
     if(std::wstring(args)==L"--workshop-field-witness")return workshopFieldWitness();
+    if(std::wstring(args)==L"--workshop-ellipse-witness")return workshopEllipseWitness();
     if(std::wstring(args)==L"--workshop-start-witness")return workshopStartWitness();
     if(std::wstring(args)==L"--workshop-survey-witness")return workshopSurveyWitness();
     if(std::wstring(args)==L"--workshop-history-witness")return workshopHistoryWitness();
@@ -1792,4 +1846,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--silt-witness"&&std::wstring(args)!=L"--records-witness"&&std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-ellipse-witness"&&std::wstring(args)!=L"--silt-witness"&&std::wstring(args)!=L"--records-witness"&&std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
