@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include "mudlark_roster.h"
 #include "mudlark_workshop.h"
+#include "mudlark_records.h"
 #include "fatal.h"
 #include "../tests/mudlark-native/drive.h"
 namespace {
@@ -100,6 +101,24 @@ struct Run {
     Sim sim;
     Trial trial;
     CourseRecords records;
+    bool recordFiles=false,recordBlocked=false,recordSaveFailed=false;
+    static constexpr const wchar_t* recordFile=L"mudlark-records-v1.txt";
+    static constexpr const wchar_t* recordTemp=L"mudlark-records-v1.tmp";
+    void enableRecordFiles(){
+        recordFiles=true;
+        std::error_code ec;bool present=std::filesystem::exists(recordFile,ec);
+        if(ec){recordBlocked=true;return;}if(!present)return;
+        std::ifstream in(std::filesystem::path(recordFile),std::ios::binary);
+        if(!in||!readRecords(in,records))recordBlocked=true;
+    }
+    void saveRecords(){
+        if(!recordFiles||recordBlocked)return;
+        std::ofstream out(std::filesystem::path(recordTemp),std::ios::binary|std::ios::trunc);
+        bool ok=out&&writeRecords(out,records);out.close();ok=ok&&bool(out);
+        if(ok)ok=MoveFileExW(recordTemp,recordFile,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+        if(!ok)DeleteFileW(recordTemp);
+        recordSaveFailed=!ok;
+    }
     TrialGoal selectedGoal=TrialGoal::Race;
     bool workshop=false;
     WorkshopRoute layout;
@@ -166,7 +185,7 @@ struct Run {
         trial.advance(controls,params,feedback?&effective:nullptr);
         setVehiclePose(params,trial);
         sim.step(params,scene.substeps);++ticks;sim.snapshot(particles);
-        if(trial.end==End::Complete)newBest=records.finish(trial);
+        if(trial.end==End::Complete){newBest=records.finish(trial);if(newBest)saveRecords();}
     }
 };
 std::wstring decimal(float f,int digits=1){
@@ -316,7 +335,8 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     }
     b.text(18,y+111,times,RGB(164,211,204),14);
     const int record=r.records.time(r.course,r.vehicle,r.trial.goal,r.trial.retainedTerrain);
-    if(record&&!r.workshop)b.text(std::max(w-264,20),y+111,(r.newBest?L"NEW BEST  ":L"SESSION BEST  ")+decimal(record*stepTime)+L"s",RGB(101,230,170),14,FW_BOLD);
+    if(!r.workshop&&(r.recordBlocked||r.recordSaveFailed))b.text(std::max(w-264,20),y+111,L"RECORD NOT SAVED / SESSION ONLY",RGB(250,194,100),12,FW_BOLD);
+    else if(record&&!r.workshop)b.text(std::max(w-264,20),y+111,(r.newBest?L"NEW BEST  ":(r.recordFiles&&!r.recordBlocked&&!r.recordSaveFailed?L"LOCAL BEST  ":L"SESSION BEST  "))+decimal(record*stepTime)+L"s",RGB(101,230,170),14,FW_BOLD);
     int bx=std::max(w-264,20);b.text(bx,y+10,L"SPEED "+decimal(std::abs(r.trial.velocity),2)+L" m/s",RGB(180,223,223),16,FW_BOLD);
     b.text(bx,y+37,(r.course==Course::Frost?std::wstring(L"Snow "):std::wstring(L"Clay "))+decimal(r.ground.wetFraction*100,0)+L"%    Bed "+decimal(r.ground.surface*100,0)+L" cm",RGB(189,173,150),14);
     b.text(bx,y+84,(r.trial.handbrakeActive?L"REAR BRAKE  ":r.trial.scrubActive?L"SCRUB  ":r.lowRange?L"LOW RANGE  ":L"HIGH RANGE  ")+std::wstring(L"Bank ")+decimal(r.effort*100,0)+L"%",r.lowRange?RGB(250,194,100):RGB(156,198,199),13,FW_BOLD);
@@ -891,6 +911,37 @@ int workshopStartWitness(){
     }
     log<<"qualified=1\n";return 0;
 }
+int recordsWitness(){
+    if(std::filesystem::exists(Run::recordFile)||std::filesystem::exists(Run::recordTemp))return 88;
+    setFatalQuiet(true);Run r;std::ofstream log("mudlark-records-witness.txt");
+    int count=0;auto require=[&](bool ok,const char* label){log<<label<<" "<<(ok?"PASS":"FAIL")<<std::endl;if(!ok)throw std::runtime_error(label);++count;};
+    r.enableRecordFiles();require(!r.recordBlocked&&!std::filesystem::exists(Run::recordFile),"fresh profile no file yet");
+    r.paused=false;Input keys;evidence::Drive pilot(true);unsigned bad=0,awake=0;
+    while(r.trial.end==End::Running){
+        auto c=pilot.input(r.trial);float phase=float((r.ticks*37)%100)/100.f;
+        keys.key('W',c.drive>.1f);keys.key('S',c.drive<-.1f);
+        keys.key('A',c.steer<0&&phase<-c.steer);keys.key('D',c.steer>0&&phase<c.steer);
+        keys.key(VK_SPACE,c.brake);r.advance(keys.controls());
+        bad=std::max(bad,r.sim.stats().badParticles);awake=std::max(awake,r.sim.stats().awake);
+        if(r.ticks==1)require(!std::filesystem::exists(Run::recordFile),"partial trial has no file");
+    }
+    const int pb=r.trial.ticks;
+    log<<"ticks="<<pb<<" gates="<<r.trial.next<<" peakAwake="<<awake<<" stock="<<r.initial.size()<<" bad="<<bad<<std::endl;
+    require(r.trial.end==End::Complete&&r.newBest&&r.records.time(r.course,r.vehicle)==pb&&!bad,"actual completion earns best");
+    require(std::filesystem::exists(Run::recordFile)&&!r.recordSaveFailed,"actual file saved");
+    auto completed=r.trial;r.reset();require(r.records.time(r.course,r.vehicle)==pb,"reset retains best");
+    CourseRecords fresh;std::ifstream in(std::filesystem::path(Run::recordFile),std::ios::binary);
+    require(readRecords(in,fresh)&&fresh.time(r.course,r.vehicle)==pb,"fresh load restores exact time");in.close();
+    r.records={};r.enableRecordFiles();require(r.records.time(r.course,r.vehicle)==pb&&!r.recordBlocked,"production startup reload restores best");
+    require(fresh.time(r.course,Vehicle::RidgeBuggy)==0&&fresh.time(r.course,r.vehicle,TrialGoal::Survey)==0&&fresh.time(r.course,r.vehicle,TrialGoal::Race,true)==0,"independent keys");
+    require(!fresh.finish(completed),"equal result not ranked");completed.workshop=true;require(!fresh.finish(completed),"workshop remains unranked");
+    Bitmap bmp(1280,820);render(bmp,r,false,false);require(bmp.save("records-local-best.bmp"),"native local best HUD");
+    {std::ofstream malformed(std::filesystem::path(Run::recordFile),std::ios::trunc);malformed<<"bad record";}
+    r.enableRecordFiles();require(r.recordBlocked,"malformed file refused");
+    r.saveRecords();std::ifstream malformed(std::filesystem::path(Run::recordFile),std::ios::binary);std::string raw((std::istreambuf_iterator<char>(malformed)),{});
+    require(raw=="bad record","malformed file unchanged");render(bmp,r,false,false);require(bmp.save("records-unavailable.bmp"),"failed persistence HUD");log<<"checks="<<count<<std::endl;return 0;
+}
+
 int workshopPointerWitness(){
     setFatalQuiet(true);Window w;Bitmap full(1280,820),compact(904,580);
     std::ofstream log("mudlark-workshop-pointer-witness.txt");
@@ -1644,6 +1695,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--records-witness")return recordsWitness();
     if(std::wstring(args)==L"--workshop-pointer-witness")return workshopPointerWitness();
     if(std::wstring(args)==L"--workshop-slots-witness")return workshopSlotsWitness();
     if(std::wstring(args)==L"--workshop-field-witness")return workshopFieldWitness();
@@ -1665,10 +1717,10 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     if(std::wstring(args)==L"--witness")return witness();
     if(std::wstring(args)==L"--terrace-witness")return terraceWitness();
     if(std::wstring(args)==L"--frost-witness")return frostWitness(); if(std::wstring(args)==L"--relap-witness")return relapWitness();
-    Window v;WNDCLASSW cls{};cls.hInstance=inst;cls.lpfnWndProc=proc;
+    Window v;v.run.enableRecordFiles();WNDCLASSW cls{};cls.hInstance=inst;cls.lpfnWndProc=proc;
     cls.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));cls.lpszClassName=L"MudlarkTrial";
     if(!RegisterClassW(&cls))return 1;
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--records-witness"&&std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
