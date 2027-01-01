@@ -15,6 +15,12 @@ int main(){
     t.ticks=190;t.splits.back()=190;t.workshop=true;if(fresh.finish(t))return 6;
     t.workshop=false;if(!fresh.finish(t))return 7;
     auto prior=fresh.best;
+    std::stringstream legacy;legacy<<"MUDLARK_RECORDS 1\n";
+    for(size_t i=0;i<6;++i)for(const auto& v:fresh.best[i])for(const auto& g:v)for(int a:g)legacy<<a<<"\n";
+    CourseRecords migrated;if(!readRecords(legacy,migrated)||migrated.best!=fresh.best)return 11;
+    t.course=Course::SiltSwitchback;if(!migrated.finish(t))return 12;
+    std::stringstream updated;writeRecords(updated,migrated);CourseRecords all;
+    if(!readRecords(updated,all)||all.best!=migrated.best||all.time(Course::SiltSwitchback,t.vehicle,t.goal)!=190)return 13;
     for(const char* invalid:{"MUDLARK_RECORDS 2","MUDLARK_RECORDS 1 -1","MUDLARK_RECORDS 1 4500","MUDLARK_RECORDS 1 0"}){
         std::istringstream bad(invalid);if(readRecords(bad,fresh)||fresh.best!=prior)return 8;
     }

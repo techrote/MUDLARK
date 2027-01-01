@@ -20,7 +20,7 @@ constexpr std::array<Gate,4> gates{{
 }};
 constexpr Gate marker{.06f,.28f,.4f,"SURVEY"};
 enum class End { Running, Complete, Boundary, Timeout };
-enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron, BenchCollapse };
+enum class Course { Overburden, Terrace, Frost, RutAscent, SpillApron, BenchCollapse, SiltSwitchback };
 enum class Vehicle { SurveyBall, RidgeBuggy, MarshCrawler };
 // Race remains the default; Survey is an opt-in technical trial.
 enum class TrialGoal { Race, Survey };
@@ -59,8 +59,13 @@ constexpr std::array<Gate,4> benchGates{{
     {-1.60f,-.62f,.95f,"HIGH BENCH"}, {2.40f,-.80f,.70f,"HAUL"},
     {3.45f,1.f,.67f,"TURN"}, {-.38f,1.23f,.72f,"FINISH"}
 }};
-inline const auto& courseGates(Course c) { return c==Course::BenchCollapse?benchGates:c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
-inline Gate courseMarker(Course c) { return c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
+constexpr std::array<Gate,4> siltGates{{
+    {-2.56f,-1.15f,.64f,"ENTRY"}, {-1.05f,1.14f,.70f,"SOUTH BANK"},
+    {2.59f,-.72f,.70f,"NORTH CUT"}, {3.52f,1.15f,.72f,"WEIGHBRIDGE"}
+}};
+constexpr Gate siltMarker{.06f,.28f,.4f,"SILT SURVEY"};
+inline const auto& courseGates(Course c) { return c==Course::SiltSwitchback?siltGates:c==Course::BenchCollapse?benchGates:c==Course::SpillApron?spillGates:c==Course::Frost?frostGates:c==Course::Terrace?terraceGates:gates; }
+inline Gate courseMarker(Course c) { return c==Course::SiltSwitchback?siltMarker:c==Course::Frost?frostMarker:c==Course::Terrace?terraceMarker:marker; }
 // Workshop patches replace finite loose grain columns at authored starts.
 // Disabled patches are inert; later slots would be ambiguous, so overlap is refused.
 enum class PatchMaterial { Off, Packed, Clay };
@@ -410,7 +415,7 @@ struct Trial {
 // fresh-start record. Retained stock itself varies; this is a casual best,
 // not deterministic replay or an equivalently conditioned competition.
 struct CourseRecords {
-    std::array<std::array<std::array<std::array<int,2>,2>,3>,6> best{};
+    std::array<std::array<std::array<std::array<int,2>,2>,3>,7> best{};
     int time(Course c, Vehicle v,TrialGoal g=TrialGoal::Race,bool retained=false) const {
         return best.at(static_cast<size_t>(c)).at(static_cast<size_t>(v)).at(static_cast<size_t>(g)).at(retained);
     }
@@ -544,6 +549,32 @@ inline Scene spillApron() {
         for(int y=0;y<layers;++y){
             s.pos.push_back({px+(y&1)*.010f,.078f+y*.050f,pz,grain});
             s.vel.push_back({0,0,0,0});s.phase.push_back(makePhase(0,0,unsigned((x*193+z*47+y*131)&65535)));
+        }
+    }
+    return s;
+}
+// Twin finite-stock banks leave alternating bypasses; the route crosses the
+// central silt rather than extending a scripted obstacle or a hidden floor.
+inline Scene siltSwitchback() {
+    Scene s=overburden();
+    for(size_t i=0;i<s.pos.size();++i){
+        const auto m=s.phase[i]&255u;if(m!=3&&m!=4)continue;
+        for(size_t j=0;j<gates.size();++j){
+            const auto& g=gates[j];const auto& target=siltGates[j];
+            if(std::abs(s.pos[i].x-g.x)<.001f){
+                s.pos[i].x=target.x;s.pos[i].z=target.z+std::copysign(target.radius+.08f,s.pos[i].z-g.z);break;
+            }
+        }
+    }
+    for(int bank=0;bank<2;++bank)for(int ix=0;ix<17;++ix)for(int iz=0;iz<21;++iz){
+        const float x=(bank?1.03f:-2.10f)+ix*.052f,z=(bank?.34f:-.73f)+iz*.052f;
+        const float taper=std::min(1.f,std::min({ix/4.f,(16-ix)/4.f,iz/4.f,(20-iz)/4.f}));
+        const int layers=1+int(7*taper);
+        for(int y=0;y<layers;++y){
+            const int material=bank?0:1;
+            s.pos.push_back({x+(y&1)*.010f,.252f+y*.050f,z,grain});
+            s.vel.push_back({0,0,0,0});
+            s.phase.push_back(makePhase(material,0,unsigned((bank*8191+ix*193+iz*47+y*131)&65535)));
         }
     }
     return s;

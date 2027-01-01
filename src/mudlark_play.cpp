@@ -136,7 +136,7 @@ struct Run {
     }
     void selectWorkshop(){workshop=true;course=Course::Overburden;rebuild();}
     void rebuild(bool heldBench=false){
-        scene=workshop?workshopScene(layout):course==Course::BenchCollapse?benchCollapse(heldBench):course==Course::Frost?frost():course==Course::Terrace?terrace():course==Course::RutAscent?rutAscent():course==Course::SpillApron?spillApron():overburden();
+        scene=workshop?workshopScene(layout):course==Course::SiltSwitchback?siltSwitchback():course==Course::BenchCollapse?benchCollapse(heldBench):course==Course::Frost?frost():course==Course::Terrace?terrace():course==Course::RutAscent?rutAscent():course==Course::SpillApron?spillApron():overburden();
         addVehicle(scene,vehicle,course,workshop?&layout:nullptr);sim.load(scene,true);sim.snapshot(initial,true);reset();
     }
     void selectVehicle(Vehicle v){vehicle=v;rebuild();}
@@ -301,13 +301,13 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     auto mq=p(marker.x,.38f,marker.z);b.text(mq.x-27,mq.y-25,L"SURVEY",RGB(113,192,247),13,FW_BOLD);
     int y=h-137;
     b.fill(0,0,w,87,RGB(20,28,32));b.line({0,86},{w,86},RGB(70,86,89));
-    b.text(18,10,r.workshop?L"MUDLARK / TERRAIN WORKSHOP (UNSCORED)":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
+    b.text(18,10,r.workshop?L"MUDLARK / TERRAIN WORKSHOP (UNSCORED)":r.course==Course::SiltSwitchback?L"MUDLARK / SILT SWITCHBACK":r.course==Course::BenchCollapse?L"MUDLARK / BENCH COLLAPSE":r.course==Course::Frost?L"MUDLARK / FROST RUNOUT":r.course==Course::Terrace?L"MUDLARK / TERRACE CUT":r.course==Course::SpillApron?L"MUDLARK / SPILL APRON":r.course==Course::RutAscent?L"MUDLARK / RUT ASCENT":L"MUDLARK / OVERBURDEN RUN",RGB(218,233,233),24,FW_BOLD);
     if(r.workshop)b.text(std::max(w-264,20),11,r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD INSPECTION":r.layout.surveyRule==SurveyRule::BeforeFinish?L"SURVEY / BEFORE FINISH":L"RACE / OPTIONAL",RGB(240,194,100),13,FW_BOLD);
     else b.text(std::max(w-264,20),11,
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
     b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Route goal   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
-    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Ramp   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Ramp   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -324,7 +324,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     }
     if(r.workshop&&r.paused&&selected==8)
         workshopNote=L"START: click clear dry ground; +/- rotate 45 degrees. "+std::to_wstring(r.layout.spawnFacing*45)+L" deg. "+note;
-    b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):(r.trial.lockedGate(r.trial.next)?L"Gate locked: visit the blue survey marker, then return.":r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD: BENCH, survey, CUT, then finish. Unscored.":r.layout.surveyRule==SurveyRule::BeforeFinish?L"Survey before FINISH. Unscored.":L"Test drive: ordered gates and optional survey. Unscored.")):r.trial.needsSurvey()&&r.trial.next==3?L"Finish locked: return to the blue survey marker, then finish.":r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
+    b.text(18,y+65,r.workshop?(r.paused?(workshopNote.empty()?L"Paused edit: white ring marks selection. Edits reset terrain.":workshopNote):(r.trial.lockedGate(r.trial.next)?L"Gate locked: visit the blue survey marker, then return.":r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD: BENCH, survey, CUT, then finish. Unscored.":r.layout.surveyRule==SurveyRule::BeforeFinish?L"Survey before FINISH. Unscored.":L"Test drive: ordered gates and optional survey. Unscored.")):r.trial.needsSurvey()&&r.trial.next==3?L"Finish locked: return to the blue survey marker, then finish.":r.course==Course::BenchCollapse?(r.trial.next?L"High bench cleared. Continue through haul, turn and finish.":L"High bench needs 21cm live bed & 43cm centre height. Reverse/steer onto raised shoulder."):r.course==Course::Frost?L"Gravel descent or snow survey: manage speed; brake before the runout.":r.course==Course::Terrace?L"Raised shale bench vs slow clay shortcut; brake on descent, reverse if bogged.":r.course==Course::SiltSwitchback?L"Twin loose banks: alternate shoulders, then cut across the silt.":r.course==Course::SpillApron?L"Loose stock blocks the direct haul line. Steer around or back out and crawl.":r.course==Course::RutAscent?L"Wet lip: try scrub then low range, or steer around the mound.":L"Return through your own displaced trail. Ground contact is sampled from live grains.",RGB(144,177,178),14);
     auto name=profile(r.vehicle).name;
     b.text(18,y+87,std::wstring(name,name+strlen(name))+(r.vehicle==Vehicle::MarshCrawler?L" / cycling tread pads / V switches fresh":profile(r.vehicle).wheels?L" / four real kinematic tires / V switches fresh":L" / L retains terrain after finish"),RGB(252,191,100),14,FW_BOLD);
     std::wstring times=L"Splits";
@@ -533,7 +533,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(wp==VK_RETURN){v->run.paused=!v->run.paused;if(v->run.workshop){v->input.release();if(v->run.paused){v->top=true;v->close=false;}}}
                 if(wp=='V'){v->run.selectVehicle(nextVehicle(v->run.vehicle));v->input.release();}
                 if(wp==VK_TAB)v->top=!v->top;if(wp=='C')v->close=!v->close;if(wp=='G')v->run.lowRange=!v->run.lowRange;
-                if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'){v->run.select(wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='T'&&v->run.retry()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
+                if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'||wp=='7'){v->run.select(wp=='7'?Course::SiltSwitchback:wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='T'&&v->run.retry()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
             }return 0;
         case WM_KEYUP:v->input.key(wp,false);return 0;
         case WM_KILLFOCUS:v->pointer.reset();v->input.release();v->run.paused=true;return 0;
@@ -910,6 +910,58 @@ int workshopStartWitness(){
         }
     }
     log<<"qualified=1\n";return 0;
+}
+int siltWitness(){
+    setFatalQuiet(true);Run r;Bitmap bmp(1280,820);std::ofstream log("mudlark-silt-witness.txt");
+    unsigned checks=0,awake=0,bad=0;auto req=[&](bool q,const char* why){log<<(q?"PASS ":"FAIL ")<<why<<std::endl;if(!q)throw std::runtime_error(why);++checks;};
+    const auto base=r.initial.size();r.select(Course::SiltSwitchback);
+    req(r.initial.size()>base+2500,"high stock course");
+    render(bmp,r,true,false);req(bmp.save("silt-start.bmp"),"native start image");
+    r.paused=false;Input keys;
+    const size_t firstAdded=base;
+    auto drive=[&](Gate target,int limit){
+        for(int n=0;n<limit&&r.trial.end==End::Running;++n){
+            float e=std::remainder(std::atan2(target.z-r.trial.pos.z,target.x-r.trial.pos.x)-r.trial.heading,6.2831853f);
+            float phase=float((r.ticks*37)%100)/100.f;
+            keys.key('W',std::abs(e)<.50f&&phase<.8f);keys.key('A',e<0&&phase<std::min(1.f,-e*3.f));keys.key('D',e>0&&phase<std::min(1.f,e*3.f));
+            keys.key(VK_SPACE,std::abs(e)>.9f);
+            r.advance(keys.controls());awake=std::max(awake,r.sim.stats().awake);bad=std::max(bad,r.sim.stats().badParticles);
+            if(within(r.trial.pos,target))break;
+        }
+        log<<"target "<<target.name<<" next="<<r.trial.next<<" ticks="<<r.ticks<<" x/z="<<r.trial.pos.x<<"/"<<r.trial.pos.z<<std::endl;
+        return within(r.trial.pos,target);
+    };
+    // Try the south bank before valid entry: physical proximity does not award it.
+    req(drive({-3.75f,.45f,.25f,"south bypass"},500),"bypass entry physically");
+    req(drive(siltGates[1],700)&&r.trial.next==0&&!r.newBest,"out of order gate refused");
+    render(bmp,r,true,false);req(bmp.save("silt-shortcut.bmp"),"native missed gate image");
+    req(drive(siltGates[0],900)&&r.trial.next==1,"backtrack clears entry");
+    req(drive(siltGates[1],900)&&r.trial.next==2,"south bank in order");
+    req(drive(siltGates[2],1200)&&r.trial.next==3,"north cut in order");
+    req(drive(siltGates[3],900)&&r.trial.end==End::Complete&&r.trial.next==4,"actual finish all gates");
+    unsigned moved=0,pins=0;std::vector<ParticleSample> after;r.sim.snapshot(after,true);
+    for(size_t i=0;i<after.size();++i){
+        const auto a=r.initial[i],b=after[i];const auto delta=std::hypot(a.position.x-b.position.x,a.position.z-b.position.z)+std::abs(a.position.y-b.position.y);
+        if(i>=firstAdded&&delta>.08f)++moved;
+        if(i<firstAdded&&a.material>=2&&delta>1e-5f)++pins;
+        if(a.id!=b.id)throw std::runtime_error("stock identity changed");
+    }
+    log<<"stock="<<after.size()<<" peak_awake="<<awake<<" bank_moved="<<moved<<" pins_moved="<<pins<<" bad="<<bad<<" finish_ticks="<<r.ticks<<std::endl;
+    req(moved>200&&!pins&&!bad,"finite bank displacement without pin movement or invalid stock");
+    render(bmp,r,true,false);req(bmp.save("silt-finish.bmp"),"native finish image");
+    const auto completed=r.trial.ticks;
+    req(r.records.time(Course::SiltSwitchback,Vehicle::SurveyBall)==completed&&r.records.time(Course::Overburden,Vehicle::SurveyBall)==0,"new course has independent best");
+    r.reset();r.paused=false;
+    for(int n=0;n<completed;++n)r.advance({0,0,true});
+    std::vector<ParticleSample> idle;r.sim.snapshot(idle,true);
+    unsigned bankDifference=0;for(size_t i=firstAdded;i<idle.size();++i){
+        if(after[i].id!=idle[i].id)throw std::runtime_error("matched idle stock identity changed");
+        if(std::hypot(after[i].position.x-idle[i].position.x,after[i].position.z-idle[i].position.z)>.10f)++bankDifference;
+    }
+    log<<"matched_idle_ticks="<<r.ticks<<" bank_horizontal_difference="<<bankDifference<<" gates="<<r.trial.next<<" bad="<<r.sim.stats().badParticles<<std::endl;
+    req(r.trial.next==0&&bankDifference>100&&!r.sim.stats().badParticles,"driven stock differs from matched idle settling");
+    r.select(Course::Overburden);req(r.initial.size()==base,"old course preserved");
+    log<<"checks="<<checks<<std::endl;return 0;
 }
 int recordsWitness(){
     if(std::filesystem::exists(Run::recordFile)||std::filesystem::exists(Run::recordTemp))return 88;
@@ -1695,6 +1747,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--silt-witness")return siltWitness();
     if(std::wstring(args)==L"--records-witness")return recordsWitness();
     if(std::wstring(args)==L"--workshop-pointer-witness")return workshopPointerWitness();
     if(std::wstring(args)==L"--workshop-slots-witness")return workshopSlotsWitness();
@@ -1723,4 +1776,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--records-witness"&&std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--silt-witness"&&std::wstring(args)!=L"--records-witness"&&std::wstring(args)!=L"--workshop-pointer-witness"&&std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
