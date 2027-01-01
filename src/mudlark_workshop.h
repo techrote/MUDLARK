@@ -30,9 +30,10 @@ inline bool writeWorkshop(std::ostream& stream,const WorkshopRoute& route){
     const bool snow=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return p.material==PatchMaterial::Snow;});
     const bool channel=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return channelProfile(p.shape);});
     const bool footprint=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return p.footprint!=PatchFootprint::Round;});
-    out<<(footprint?"MUDLARK_ROUTE_8\n":channel?"MUDLARK_ROUTE_7\n":snow?"MUDLARK_ROUTE_6\n":"MUDLARK_ROUTE_5\n")<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    const bool radial=std::any_of(route.patches.begin(),route.patches.end(),[](const auto& p){return radialProfile(p.shape);});
+    out<<(radial?"MUDLARK_ROUTE_9\n":footprint?"MUDLARK_ROUTE_8\n":channel?"MUDLARK_ROUTE_7\n":snow?"MUDLARK_ROUTE_6\n":"MUDLARK_ROUTE_5\n")<<std::setprecision(std::numeric_limits<float>::max_digits10);
     for(unsigned i=0;i<5;++i){const auto& g=route.at(i);out<<g.x<<" "<<g.z<<" "<<g.radius<<"\n";}
-    for(const auto& p:route.patches){out<<p.x<<" "<<p.z<<" "<<p.radius<<" "<<int(p.material)<<" "<<p.layers<<" "<<int(p.shape);if(footprint)out<<" "<<int(p.footprint);out<<"\n";}
+    for(const auto& p:route.patches){out<<p.x<<" "<<p.z<<" "<<p.radius<<" "<<int(p.material)<<" "<<p.layers<<" "<<int(p.shape);if(footprint||radial)out<<" "<<int(p.footprint);out<<"\n";}
     out<<route.spawnX<<" "<<route.spawnZ<<" "<<route.spawnFacing<<"\n";
     out<<int(route.surveyRule)<<"\n";
     stream<<out.str();return bool(stream);
@@ -108,22 +109,23 @@ inline bool readWorkshop(std::istream& stream,WorkshopRoute& route){
     if(stream.bad()||!stream.eof())return false;
     std::istringstream in(bytes);in.imbue(std::locale::classic());
     std::string version;
-    if(!(in>>version)||(version!="MUDLARK_ROUTE_1"&&version!="MUDLARK_ROUTE_2"&&version!="MUDLARK_ROUTE_3"&&version!="MUDLARK_ROUTE_4"&&version!="MUDLARK_ROUTE_5"&&version!="MUDLARK_ROUTE_6"&&version!="MUDLARK_ROUTE_7"&&version!="MUDLARK_ROUTE_8"))return false;
+    if(!(in>>version)||(version!="MUDLARK_ROUTE_1"&&version!="MUDLARK_ROUTE_2"&&version!="MUDLARK_ROUTE_3"&&version!="MUDLARK_ROUTE_4"&&version!="MUDLARK_ROUTE_5"&&version!="MUDLARK_ROUTE_6"&&version!="MUDLARK_ROUTE_7"&&version!="MUDLARK_ROUTE_8"&&version!="MUDLARK_ROUTE_9"))return false;
+    const bool v9=version=="MUDLARK_ROUTE_9";
     WorkshopRoute candidate;
     for(unsigned i=0;i<5;++i){auto& g=candidate.at(i);if(!(in>>g.x>>g.z>>g.radius))return false;}
     if(version!="MUDLARK_ROUTE_1")for(auto& p:candidate.patches){
         int material;
-        if(!(in>>p.x>>p.z>>p.radius>>material>>p.layers)||material<0||material>((version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")?3:2))return false;
+        if(!(in>>p.x>>p.z>>p.radius>>material>>p.layers)||material<0||material>((version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"||v9)?3:2))return false;
         p.material=static_cast<PatchMaterial>(material);
-        if(version=="MUDLARK_ROUTE_3"||version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"){
+        if(version=="MUDLARK_ROUTE_3"||version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"||v9){
             int shape;
-            if(!(in>>shape)||shape<0||shape>((version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")?6:4))return false;
+            if(!(in>>shape)||shape<0||shape>(v9?8:(version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")?6:4))return false;
             p.shape=static_cast<PatchProfile>(shape);
-            if(version=="MUDLARK_ROUTE_8"){int footprint;if(!(in>>footprint)||footprint<0||footprint>2)return false;p.footprint=static_cast<PatchFootprint>(footprint);}
+            if(version=="MUDLARK_ROUTE_8"||v9){int footprint;if(!(in>>footprint)||footprint<0||footprint>2)return false;p.footprint=static_cast<PatchFootprint>(footprint);}
         }
     }
-    if((version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8")&&!(in>>candidate.spawnX>>candidate.spawnZ>>candidate.spawnFacing))return false;
-    if(version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"){
+    if((version=="MUDLARK_ROUTE_4"||version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"||v9)&&!(in>>candidate.spawnX>>candidate.spawnZ>>candidate.spawnFacing))return false;
+    if(version=="MUDLARK_ROUTE_5"||version=="MUDLARK_ROUTE_6"||version=="MUDLARK_ROUTE_7"||version=="MUDLARK_ROUTE_8"||v9){
         int rule;if(!(in>>rule)||rule<0||rule>2)return false;
         candidate.surveyRule=static_cast<SurveyRule>(rule);
     }

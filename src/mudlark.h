@@ -76,10 +76,11 @@ static_assert(workshopSnowMaterial<kMaxMaterials);
 inline constexpr bool groundMaterial(uint32_t m){return m<=2||m==workshopSnowMaterial;}
 inline constexpr bool softGroundMaterial(uint32_t m){return m==1||m==workshopSnowMaterial;}
 // Direction is the high end of an authored finite loose-stock ramp.
-enum class PatchProfile { Flat, RiseEast, RiseSouth, RiseWest, RiseNorth, ChannelEastWest, ChannelNorthSouth };
+enum class PatchProfile { Flat, RiseEast, RiseSouth, RiseWest, RiseNorth, ChannelEastWest, ChannelNorthSouth, Crown, Bowl };
 inline constexpr bool channelProfile(PatchProfile p){return p==PatchProfile::ChannelEastWest||p==PatchProfile::ChannelNorthSouth;}
-inline constexpr int patchMaxLayers(PatchProfile p){return channelProfile(p)?10:5;}
-inline constexpr PatchProfile nextPatchProfile(PatchProfile p){return static_cast<PatchProfile>((int(p)+1)%7);}
+inline constexpr bool radialProfile(PatchProfile p){return p==PatchProfile::Crown||p==PatchProfile::Bowl;}
+inline constexpr int patchMaxLayers(PatchProfile p){return channelProfile(p)||radialProfile(p)?10:5;}
+inline constexpr PatchProfile nextPatchProfile(PatchProfile p){return static_cast<PatchProfile>((int(p)+1)%9);}
 
 enum class PatchFootprint { Round, LongEastWest, LongNorthSouth };
 inline constexpr PatchFootprint nextPatchFootprint(PatchFootprint p){return static_cast<PatchFootprint>((int(p)+1)%3);}
@@ -115,6 +116,13 @@ struct TerrainPatch {
             const float cross=std::abs(shape==PatchProfile::ChannelEastWest?(pz-z)/radiusZ():(px-x)/radiusX());
             const float shoulder=std::clamp((cross-.20f)/.80f,0.f,1.f);
             return 1+int(std::floor(shoulder*(layers-1)+.5f));
+        }
+        if(radialProfile(shape)){
+            // Normalized radius follows the authored ellipse. Crown high at
+            // centre, Bowl high at the rim; low points remain one loose layer.
+            const float r=std::clamp(std::hypot((px-x)/radiusX(),(pz-z)/radiusZ()),0.f,1.f);
+            const float rise=shape==PatchProfile::Crown?1.f-r:r;
+            return 1+int(std::floor(rise*(layers-1)+.5f));
         }
         const auto direction=riseDirection();
         const float along=footprint==PatchFootprint::Round?((px-x)*direction[0]+(pz-z)*direction[1])/radius:(px-x)*direction[0]/radiusX()+(pz-z)*direction[1]/radiusZ();
@@ -187,7 +195,7 @@ struct WorkshopRoute {
             const auto& p=patches[i];
             if(!std::isfinite(p.x)||!std::isfinite(p.z)||!std::isfinite(p.radius)||
                p.radius<.25f||p.radius>1.05f||p.layers<1||p.layers>patchMaxLayers(p.shape)||
-               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>6||int(p.footprint)<0||int(p.footprint)>2)return false;
+               int(p.material)<0||int(p.material)>3||int(p.shape)<0||int(p.shape)>8||int(p.footprint)<0||int(p.footprint)>2)return false;
             const float margin=p.radius+.18f;
             if(p.x<minX+margin||p.x>maxX-margin||p.z<minZ+margin||p.z>maxZ-margin||
                ((defaultSpawn()||p.material!=PatchMaterial::Off)&&

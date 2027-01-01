@@ -288,6 +288,17 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
                 auto z=p(patch.x+(ew? span:sign*offset),.38f,patch.z+(ew?sign*offset: span));
                 b.line(a,z,color,2);
             }
+        }else if(radialProfile(patch.shape)){
+            // Outer ring already shows footprint; a pair of contour rings
+            // and a centre label distinguish the two opposing depth profiles.
+            for(float fraction:{.34f,.67f}){
+                POINT prev=p(patch.x+fraction*patch.radiusX(),.22f,patch.z);
+                for(int k=1;k<=36;++k){const float a=6.2831853f*k/36;
+                    POINT next=p(patch.x+fraction*patch.radiusX()*std::cos(a),.22f,patch.z+fraction*patch.radiusZ()*std::sin(a));
+                    b.line(prev,next,color,1);prev=next;
+                }
+            }
+            b.text(q.x-18,q.y-12,patch.shape==PatchProfile::Crown?L"HIGH":L"LOW",color,13,FW_BOLD);
         }else if(patch.shape!=PatchProfile::Flat){
             const auto d=patch.riseDirection();const float span=(d[0]?patch.radiusX():patch.radiusZ())*.65f;
             auto low=p(patch.x-d[0]*span,.38f,patch.z-d[1]*span);
@@ -343,7 +354,7 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     std::wstring workshopNote=note;
     if(r.workshop&&r.paused&&selected>=5&&selected<8){
         const auto& patch=r.layout.patches[selected-5];
-        constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N",L"CHANNEL E-W",L"CHANNEL N-S"};
+        constexpr const wchar_t* shapes[]={L"FLAT",L"RISE E",L"RISE S",L"RISE W",L"RISE N",L"CHANNEL E-W",L"CHANNEL N-S",L"CROWN",L"BOWL"};
         constexpr const wchar_t* footprints[]={L"ROUND",L"LONG E-W",L"LONG N-S"};
         workshopNote=L"Patch "+std::to_wstring(selected-4)+L": "+(patch.material==PatchMaterial::Off?L"OFF":patch.material==PatchMaterial::Packed?L"PACKED":patch.material==PatchMaterial::Snow?L"SNOW":L"CLAY")+L" / "+shapes[int(patch.shape)]+L" / "+footprints[int(patch.footprint)]+L" / "+std::to_wstring(patch.layers)+L" max layers. "+note;
     }

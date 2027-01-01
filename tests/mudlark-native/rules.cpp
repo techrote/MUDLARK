@@ -21,12 +21,12 @@ static void channelWitness(){
     invalid=lane;invalid.shape=PatchProfile::RiseEast;
     require(!authored.setPatch(0,invalid)&&sameWorkshop(authored,previous),"old ramp ceiling unchanged");
     require(nextPatchProfile(PatchProfile::RiseNorth)==PatchProfile::ChannelEastWest&&
-        nextPatchProfile(PatchProfile::ChannelNorthSouth)==PatchProfile::Flat,"both channel orientations reachable");
+        nextPatchProfile(PatchProfile::ChannelNorthSouth)==PatchProfile::Crown,"both channel orientations reachable");
     std::stringstream file;require(writeWorkshop(file,authored)&&file.str().starts_with("MUDLARK_ROUTE_7\n"),"v7 only for new geometry");
     WorkshopRoute reopened;require(readWorkshop(file,reopened)&&sameWorkshop(authored,reopened),"exact v7 reopen");
     auto mislabeled=file.str();mislabeled[14]='6';std::istringstream old(mislabeled);
     require(!readWorkshop(old,reopened)&&sameWorkshop(reopened,authored),"older versions reject new channel");
-    auto malformed=file.str();malformed.replace(malformed.find("MUDLARK_ROUTE_7"),15,"MUDLARK_ROUTE_9");std::istringstream unknown(malformed);
+    auto malformed=file.str();malformed.replace(malformed.find("MUDLARK_ROUTE_7"),15,"MUDLARK_ROUTE_10");std::istringstream unknown(malformed);
     require(!readWorkshop(unknown,reopened)&&sameWorkshop(reopened,authored),"unknown version refuses transactionally");
     auto north=authored;auto rotated=lane;rotated.shape=PatchProfile::ChannelNorthSouth;
     require(north.setPatch(0,rotated)&&rotated.depthAt(rotated.x,rotated.z+.45f)==1&&
@@ -135,6 +135,73 @@ static void footprintWitness(){
     printf("Workshop footprint: round/EW/NS %zu/%zu/%zu grains; %d pins exact\n",r.pos.size(),e.pos.size(),n.pos.size(),pins);
 }
 
+static void radialWitness(){
+    using namespace mudlark;
+    WorkshopRoute crown;
+    TerrainPatch hill{-1.42f,-1.13f,.78f,PatchMaterial::Clay,9,PatchProfile::Crown};
+    require(crown.setPatch(0,hill),"crown stock accepted");
+    auto bowl=crown;auto hollow=hill;hollow.shape=PatchProfile::Bowl;
+    require(bowl.setPatch(0,hollow),"bowl stock accepted");
+    require(nextPatchProfile(PatchProfile::ChannelNorthSouth)==PatchProfile::Crown&&
+        nextPatchProfile(PatchProfile::Crown)==PatchProfile::Bowl&&
+        nextPatchProfile(PatchProfile::Bowl)==PatchProfile::Flat,"new profiles cycle");
+    for(auto footprint:{PatchFootprint::Round,PatchFootprint::LongEastWest,PatchFootprint::LongNorthSouth}){
+        hill.footprint=footprint;hollow.footprint=footprint;
+        require(hill.depthAt(hill.x,hill.z)==9&&hollow.depthAt(hollow.x,hollow.z)==1,"centre depths");
+        require(hill.depthAt(hill.x+hill.radiusX(),hill.z)==1&&hollow.depthAt(hollow.x,hollow.z+hollow.radiusZ())==9,"normalized rim depths");
+        int lastHigh=9,lastLow=1;
+        for(int i=0;i<=32;++i){
+            float frac=i/32.f;
+            int a=hill.depthAt(hill.x+frac*hill.radiusX(),hill.z),b=hollow.depthAt(hollow.x,hollow.z+frac*hollow.radiusZ());
+            require(a>=1&&a<=lastHigh&&b<=9&&b>=lastLow&&std::abs(a+b-10)<=1,"bounded complementary monotonic depths");
+            lastHigh=a;lastLow=b;
+        }
+    }
+    auto invalid=hill;invalid.layers=11;
+    require(!crown.setPatch(0,invalid)&&crown.patches[0].shape==PatchProfile::Crown,"radial depth refused transactionally");
+    auto mixed=crown;hill.footprint=PatchFootprint::LongEastWest;require(mixed.setPatch(0,hill),"ellipse crown");
+    require(mixed.setPatch(1,{.95f,-.85f,.55f,PatchMaterial::Snow,7,PatchProfile::Bowl}),"separate snow bowl");
+    std::stringstream save;require(writeWorkshop(save,mixed)&&save.str().starts_with("MUDLARK_ROUTE_9\n"),"v9 required");
+    WorkshopRoute reopen;require(readWorkshop(save,reopen)&&sameWorkshop(mixed,reopen),"exact v9 read and fields");
+    auto old=save.str();old[14]='8';std::istringstream falseV8(old);
+    require(!readWorkshop(falseV8,reopen)&&sameWorkshop(reopen,mixed),"v8 rejects new geometry transactionally");
+    auto bad=save.str();bad+="tail";std::istringstream trailing(bad);
+    require(!readWorkshop(trailing,reopen)&&sameWorkshop(reopen,mixed),"extra input rejected");
+    auto legacy=crown;auto flat=crown.patches[0];flat.shape=PatchProfile::Flat;flat.layers=1;
+    require(legacy.setPatch(0,flat),"one-layer control");
+    std::stringstream oldSave;require(writeWorkshop(oldSave,legacy)&&oldSave.str().starts_with("MUDLARK_ROUTE_5\n"),"legacy format unchanged");
+    WorkshopHistory history;require(history.apply(crown)&&history.apply(bowl)&&history.undo()&&sameWorkshop(history.current(),crown)&&
+        history.redo()&&sameWorkshop(history.current(),bowl),"atomic shape history");
+    const auto a=workshopScene(crown),b=workshopScene(bowl),c=workshopScene(legacy),fresh=workshopScene(crown);
+    require(a.pos.size()==fresh.pos.size()&&a.phase==fresh.phase&&b.pos.size()>c.pos.size()&&a.pos.size()>c.pos.size(),"actual finite stock and rebuild");
+    auto same=[](Vec4 p,Vec4 q){return p.x==q.x&&p.y==q.y&&p.z==q.z&&p.w==q.w;};
+    for(size_t i=0;i<a.pos.size();++i)require(same(a.pos[i],fresh.pos[i]),"exact crown position rebuild");
+    auto stable=[&](const Scene& scene){
+        std::vector<std::pair<Vec4,uint32_t>> v;
+        for(size_t i=0;i<scene.pos.size();++i){
+            const auto p=scene.pos[i];
+            if((scene.phase[i]&kFlagPinned)||std::hypot(p.x-hill.x,p.z-hill.z)>hill.radius+.015f)v.emplace_back(p,scene.phase[i]);
+        }
+        return v;
+    };
+    auto aa=stable(a),bb=stable(b),cc=stable(c);
+    require(aa.size()==bb.size()&&aa.size()==cc.size(),"outside and pin census");
+    unsigned pins=0;
+    for(size_t i=0;i<aa.size();++i){
+        require(same(aa[i].first,bb[i].first)&&same(aa[i].first,cc[i].first)&&aa[i].second==bb[i].second&&aa[i].second==cc[i].second,"exact outside positions and phase");
+        pins+=bool(aa[i].second&kFlagPinned);
+    }
+    require(pins==5116,"all original pinned stock exact");
+    auto sample=[&](const Scene& scene){
+        std::vector<ParticleSample> grains;
+        for(size_t i=0;i<scene.pos.size();++i){const auto p=scene.pos[i];grains.push_back({unsigned(i+1),{p.x,p.y,p.z},{},p.w,scene.phase[i]&255u,0});}
+        return measureGround(grains,{hill.x,.66f,hill.z},0);
+    };
+    const auto ca=sample(a),cb=sample(b),cf=sample(c);
+    require(ca.samples&&cb.samples&&cf.samples&&ca.surface>cb.surface+.12f&&cb.surface>cf.surface,"measured actual crown rises above bowl and flat control");
+    printf("Workshop radial: crown/bowl/flat %zu/%zu/%zu grains; %u pins exact; native sampled centre %.3f/%.3f/%.3f m; v9, history and legacy refusal verified\n",a.pos.size(),b.pos.size(),c.pos.size(),pins,ca.surface,cb.surface,cf.surface);
+}
+
 static void recoveryWitness(){
     using namespace mudlark;
     WorkshopRoute route;require(route.placeSpawn(-3.80f,-.60f,6),"author valid dry north-facing recovery start");
@@ -183,11 +250,13 @@ static void recoveryWitness(){
 }
 
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--radial"){radialWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--recovery"){recoveryWitness();return 0;}
-    recoveryWitness();
     if(argc==2&&std::string_view(argv[1])=="--footprint"){footprintWitness();return 0;}
-    footprintWitness();
     if(argc==2&&std::string_view(argv[1])=="--channel"){channelWitness();return 0;}
+    radialWitness();
+    recoveryWitness();
+    footprintWitness();
 
     using namespace mudlark;
     SimParams p; Trial t;

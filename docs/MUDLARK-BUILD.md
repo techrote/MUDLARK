@@ -244,4 +244,26 @@ From a native CUDA build run `mudlark-play.exe --silt-witness` in a private outp
 
 In an unscored Workshop test drive (Survey Ball only), stop, aim at a nearby fixed basalt margin, release drive/steer and hold **E**. An amber line identifies the actual selected basalt particle; the pull moves the existing spherical collider no faster than 0.65 m/s, stops 0.66 m short of the point, and requires a nearby valid fixed anchor and measured ground. Brake, steer/drive, lost anchor, focus loss, pause/reset or release E detach. No automatic jump to another attachment during the same hold. High frontal lips and sufficiently unsupported/airborne poses refuse pull. This is an experimental bounded kinematic recovery control, not an integrated rope force or cable collision model. It does not award checkpoints while pulling and is unavailable in ranked courses, the buggy or crawler.
 
-For a repeatable native follow-up, run `mudlark-play.exe --workshop-winch-witness` under the shared GPU lease from an empty disposable writable directory. It authors a verified dry start facing the north fixed-basalt strip, sends hidden Win32 E/Enter/R messages and performs an actual 220-tick hold and same-duration idle arm, then checks fixed pins, native identities, displacement differences, reset and captures. The witness is **prepared, not run** at this source checkpoint. CPU qualification uses `./rules --recovery` and the full host suite; the CPU fixture uses production scene generation and support sampler, does not step the native solver.
+For a repeatable native follow-up, run `mudlark-play.exe --workshop-winch-witness` under the shared GPU lease from an empty disposable writable directory. It authors a verified dry start facing the north fixed-basalt strip, sends hidden Win32 E/Enter/R messages and performs an actual 220-tick hold and same-duration idle arm, then checks fixed pins, native identities, displacement differences, reset and captures. The exact pre-existing witness was subsequently qualified on DevRig SM75: 235/235 checks, 75 active ticks, 372 loose grains differed against matched idle, all pins and exact fresh reset retained. See journal; no deep-mud extraction claim. CPU qualification uses `./rules --recovery` and the full host suite; the CPU fixture uses production scene generation and support sampler, does not step the native solver.
+
+### Workshop radial terrain profiles (Crown and Bowl)
+
+While paused in Workshop, select a patch and use **F7** to cycle past the two
+channel profiles to CROWN or BOWL. Crown tapers from the maximum depth at
+the centre to one loose layer at the boundary; Bowl reverses the profile.
+Both follow the authored Round/Long E-W/Long N-S footprint and accept 1–10
+layers. Ring/centre annotations show HIGH or LOW; F8 changes the footprint
+independently of shape. Neither is a pinned ramp, solid wall or excavation
+below the solver floor: existing original loose stock is replaced by finite
+authored columns that can settle once the player unpauses.
+The legacy regular flat/ramp depth cap remains five.
+
+A recipe with either radial profile writes MUDLARK_ROUTE_9 (the same
+columns as v8, appended shape values 7=Crown, 8=Bowl). Otherwise the earlier
+minimal export version remains unchanged. F5/F9 and undo/redo preserve
+shape, footprint, material and depth. Older readers reject v9 rather than
+silently loading different geometry. Run the C++20 host rules executable
+with --radial for measured real authored lattice stock, guarded v9 loading,
+and comparison of the production ground sampler against the flat control.
+The Windows GDI UI and actual CUDA settling/drive are not qualified for
+these two new shapes yet.
