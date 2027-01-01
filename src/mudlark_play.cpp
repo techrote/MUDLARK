@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <optional>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -171,7 +172,7 @@ struct Run {
 std::wstring decimal(float f,int digits=1){
     wchar_t buf[48]{};swprintf_s(buf,L"%.*f",digits,f);return buf;
 }
-void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const std::wstring& note=L""){
+void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const std::wstring& note=L"",const std::wstring& slotHeader=L""){
     int w=b.w,h=b.h; b.clear(RGB(15,21,24));
     Projection a{w,h,top,close,close?r.trial.pos:Vec3{0,0,0}};
     auto p=[&](float x,float y,float z){return a.point({x,y,z});};
@@ -270,8 +271,9 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     if(r.workshop)b.text(std::max(w-264,20),11,r.layout.surveyRule==SurveyRule::AfterBench?L"FIELD INSPECTION":r.layout.surveyRule==SurveyRule::BeforeFinish?L"SURVEY / BEFORE FINISH":L"RACE / OPTIONAL",RGB(240,194,100),13,FW_BOLD);
     else b.text(std::max(w-264,20),11,
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
-    b.text(18,42,r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Route goal":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
-    b.text(18,62,r.workshop?L"J/K Select  Click Place  +/- Size/Facing  F6 Material  F7 Ramp  [/] Depth  F5 Save  F9 Open  Z/X Undo/Redo  9 Sample":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Route goal   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
+    if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
+    b.text(18,62,r.workshop?L"J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Ramp   [/] Depth   P Workshop   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
@@ -318,14 +320,38 @@ struct Input{
 struct Window{
     Run run;Input input; bool top=false,close=false;
     unsigned selected=0;std::wstring note;WorkshopHistory history;
-    std::wstring displayNote()const{return std::wstring(history.dirty()?L"UNSAVED | ":L"BASELINE | ")+(history.canUndo()?L"Z Undo ":L"")+(history.canRedo()?L"X Redo | ":L"| ")+note;}
+    // Slots are distinct recipe files, not live stock snapshots. Switching targets
+    // does not change the active world or the existing authoring undo/redo tree.
+    unsigned routeSlot=0;
+    std::optional<WorkshopRoute> slotRecipe;
+    bool slotInvalid=false;
+    static constexpr const wchar_t* routeFiles[]={L"mudlark-workshop-v1.txt",L"mudlark-workshop-slot2.txt",L"mudlark-workshop-slot3.txt",L"mudlark-workshop-slot4.txt"};
+    static constexpr const wchar_t* tempFiles[]={L"mudlark-workshop-v1.tmp",L"mudlark-workshop-slot2.tmp",L"mudlark-workshop-slot3.tmp",L"mudlark-workshop-slot4.tmp"};
+    void inspectSlot(){
+        slotRecipe.reset();slotInvalid=false;
+        std::error_code ec;const bool present=std::filesystem::exists(routeFiles[routeSlot],ec);
+        if(ec){slotInvalid=true;return;}
+        if(!present)return;
+        std::ifstream in(std::filesystem::path(routeFiles[routeSlot]),std::ios::binary);
+        WorkshopRoute saved;if(in&&readWorkshop(in,saved))slotRecipe=saved;else slotInvalid=true;
+    }
+    bool changeSlot(bool forward){
+        if(!run.workshop||!run.paused)return false;
+        routeSlot=(routeSlot+(forward?1:3))%4;inspectSlot();
+        note=L"Target changed only. F5 saves here; F9 opens.";
+        return true;
+    }
+    std::wstring slotLabel()const{
+        return L"SLOT "+std::to_wstring(routeSlot+1)+(slotInvalid?L" INVALID":!slotRecipe?L" EMPTY":sameWorkshop(*slotRecipe,run.layout)?L" SAVED":L" DIFFERENT");
+    }
+    std::wstring displayNote()const{return std::wstring(history.canUndo()?L"Z Undo ":L"")+(history.canRedo()?L"X Redo | ":L"| ")+note;}
     void restoreRecipe(){run.layout=history.current();run.rebuild();input.release();}
     void stepHistory(bool forward){
         if(!run.workshop||!run.paused)return;
         if(forward?history.redo():history.undo()){restoreRecipe();note=forward?L"Redo: fresh authored stock.":L"Undo: fresh authored stock.";}
         else note=forward?L"No redo available.":L"No undo available.";
     }
-    void enterWorkshop(){run.selectWorkshop();input.release();top=true;close=false;selected=0;note=L"Workshop: edit route; M cycles goal; Enter test drive.";}
+    void enterWorkshop(){run.selectWorkshop();input.release();top=true;close=false;selected=0;inspectSlot();note=L"Workshop: edit route; M cycles goal; Enter test drive.";}
     bool loadBankSurvey(){
         if(!run.workshop||!run.paused)return false;
         if(!history.apply(bankSurveySample())){note=L"Bank Survey sample already selected.";return false;}
@@ -369,20 +395,21 @@ struct Window{
     }
     void save(){
         if(!run.workshop||!run.paused)return;
-        const wchar_t* file=L"mudlark-workshop-v1.txt",*temp=L"mudlark-workshop-v1.tmp";
+        const wchar_t* file=routeFiles[routeSlot],*temp=tempFiles[routeSlot];
         std::ofstream out(std::filesystem::path(temp),std::ios::binary|std::ios::trunc);
         bool ok=out&&writeWorkshop(out,run.layout);out.close();ok=ok&&bool(out);
         if(ok)ok=MoveFileExW(temp,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
         if(!ok)DeleteFileW(temp);
         if(ok)history.markSaved();
-        note=ok?L"Scenario saved (launch folder).":L"Route save failed; existing route file retained.";
+        inspectSlot();
+        note=ok?L"Scenario saved to selected slot.":L"Route save failed; existing route file retained.";
     }
     void open(){
         if(!run.workshop||!run.paused)return;
-        std::ifstream in(std::filesystem::path(L"mudlark-workshop-v1.txt"),std::ios::binary);
-        WorkshopRoute candidate;
-        if(!in||!readWorkshop(in,candidate)){note=L"Route open refused: missing, invalid or unsupported file.";return;}
-        history.apply(candidate);history.markSaved();restoreRecipe();note=L"Saved scenario reopened with authored native terrain.";
+        inspectSlot();
+        if(!slotRecipe){note=L"Route open refused: missing, invalid or unsupported file.";return;}
+        WorkshopRoute candidate=*slotRecipe;
+        history.apply(candidate);history.markSaved();restoreRecipe();note=L"Selected scenario reopened with authored native terrain.";
     }
     double carry=0;std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
     void update(){
@@ -399,7 +426,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{
             RECT rc{};GetClientRect(wnd,&rc);PAINTSTRUCT ps{};HDC target=BeginPaint(wnd,&ps);
-            if(rc.right>=700&&rc.bottom>=500){Bitmap b(rc.right,rc.bottom);render(b,v->run,v->top,v->close,v->selected,v->run.workshop?v->displayNote():v->note);BitBlt(target,0,0,b.w,b.h,b.dc,0,0,SRCCOPY);}
+            if(rc.right>=700&&rc.bottom>=500){Bitmap b(rc.right,rc.bottom);render(b,v->run,v->top,v->close,v->selected,v->run.workshop?v->displayNote():v->note,v->run.workshop?v->slotLabel():L"");BitBlt(target,0,0,b.w,b.h,b.dc,0,0,SRCCOPY);}
             EndPaint(wnd,&ps);return 0;
         }
         case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={920,620};return 0;
@@ -434,6 +461,7 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                         else p.layers+=wp==VK_OEM_4?-1:1;
                         v->editPatch(p);return 0;
                     }
+                    if(wp==VK_F3||wp==VK_F4){v->changeSlot(wp==VK_F4);return 0;}
                     if(wp==VK_F5){v->save();return 0;}if(wp==VK_F9){v->open();return 0;}
                 }
                 if(wp=='M'&&v->run.toggleGoal()){v->input.release();return 0;}
@@ -817,6 +845,51 @@ int workshopStartWitness(){
         }
     }
     log<<"qualified=1\n";return 0;
+}
+int workshopSlotsWitness(){
+    for(unsigned i=0;i<4;++i)if(std::filesystem::exists(Window::routeFiles[i])||std::filesystem::exists(Window::tempFiles[i]))return 4;
+    setFatalQuiet(true);Window w;Bitmap bmp(1280,820);std::ofstream log("mudlark-workshop-slots-witness.txt");
+    int passed=0;
+    auto require=[&](bool q,const char* why){log<<(q?"PASS ":"FAIL ")<<why<<'\n';log.flush();if(!q)throw std::runtime_error(why);++passed;};
+    auto equal=[](const auto& a,const auto& b){
+        if(a.size()!=b.size())return false;
+        for(size_t i=0;i<a.size();++i)if(a[i].id!=b[i].id||a[i].material!=b[i].material||
+            std::abs(a[i].position.x-b[i].position.x)+std::abs(a[i].position.y-b[i].position.y)+std::abs(a[i].position.z-b[i].position.z)>1e-6f)return false;
+        return true;
+    };
+    auto bytes=[](const wchar_t* n){std::ifstream in(std::filesystem::path(n),std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});};
+    w.enterWorkshop();const auto baseline=w.run.layout;const auto base=w.run.initial;
+    require(w.routeSlot==0&&!w.slotRecipe&&!w.slotInvalid,"legacy slot1 initially EMPTY");
+    w.save();const auto slot1=bytes(Window::routeFiles[0]);
+    require(!slot1.empty()&&w.slotRecipe&&sameWorkshop(*w.slotRecipe,baseline)&&!w.history.dirty(),"slot1 saves legacy filename and recipe");
+    w.selected=5;
+    const TerrainPatch clay{-1.42f,-1.13f,.7f,PatchMaterial::Clay,5,PatchProfile::RiseEast};
+    require(w.editPatch(clay),"author distinct finite clay bank");
+    const auto clayRecipe=w.run.layout;const auto clayStock=w.run.initial;
+    require(!equal(base,clayStock)&&w.slotLabel()==L"SLOT 1 DIFFERENT","actual distinct stock and selected target differs");
+    require(w.changeSlot(true)&&w.routeSlot==1&&!w.slotRecipe&&w.slotLabel()==L"SLOT 2 EMPTY"&&equal(clayStock,w.run.initial)&&w.history.canUndo(),"target next preserves world and history");
+    w.open();require(w.routeSlot==1&&sameWorkshop(w.run.layout,clayRecipe)&&equal(clayStock,w.run.initial),"missing open leaves world intact");
+    w.save();const auto slot2=bytes(Window::routeFiles[1]);
+    require(!slot2.empty()&&slot1!=slot2&&bytes(Window::routeFiles[0])==slot1&&w.slotLabel()==L"SLOT 2 SAVED","distinct independent slot2 save");
+    require(w.changeSlot(false)&&w.routeSlot==0&&w.slotLabel()==L"SLOT 1 DIFFERENT"&&equal(clayStock,w.run.initial),"return target no silent load");
+    w.open();require(equal(base,w.run.initial)&&sameWorkshop(w.run.layout,baseline)&&w.slotLabel()==L"SLOT 1 SAVED","explicit open exact original native stock");
+    w.stepHistory(false);require(equal(clayStock,w.run.initial)&&sameWorkshop(w.run.layout,clayRecipe)&&w.history.canRedo()&&w.slotLabel()==L"SLOT 1 DIFFERENT","undo across slot open restores exact prior stock");
+    require(w.changeSlot(false)&&w.routeSlot==3&&w.slotLabel()==L"SLOT 4 EMPTY"&&w.history.canRedo(),"previous wraps and preserves redo");
+    require(w.changeSlot(true)&&w.routeSlot==0&&w.history.canRedo(),"next wraps and preserves redo");
+    w.stepHistory(true);require(equal(base,w.run.initial)&&w.slotLabel()==L"SLOT 1 SAVED","redo restores exact original native stock");
+    w.changeSlot(true);w.open();require(equal(clayStock,w.run.initial)&&w.slotLabel()==L"SLOT 2 SAVED"&&sameWorkshop(clayRecipe,w.run.layout),"slot2 reopen regenerates exact clay stock");
+    w.changeSlot(true);{std::ofstream invalid(Window::routeFiles[2],std::ios::binary);invalid<<"invalid route";}
+    w.open();require(w.slotInvalid&&w.slotLabel()==L"SLOT 3 INVALID"&&equal(clayStock,w.run.initial)&&bytes(Window::routeFiles[2])=="invalid route","invalid open refused and file untouched");
+    w.stepHistory(false);require(w.history.canRedo(),"redo available after invalid open");
+    const auto before=w.run.initial;const auto routeBefore=w.run.layout;w.open();
+    require(w.history.canRedo()&&equal(before,w.run.initial)&&sameWorkshop(routeBefore,w.run.layout),"invalid open preserves redo branch");
+    w.run.paused=false;const auto sel=w.routeSlot;require(!w.changeSlot(true)&&w.routeSlot==sel,"live slot switch refused");
+    w.save();w.open();require(bytes(Window::routeFiles[2])=="invalid route"&&sameWorkshop(w.run.layout,routeBefore),"live save/open refused");
+    w.run.paused=true;w.changeSlot(false);w.open();require(equal(clayStock,w.run.initial)&&w.slotLabel()==L"SLOT 2 SAVED","return from invalid target");
+    render(bmp,w.run,true,false,w.selected,w.displayNote(),w.slotLabel());require(bmp.save("workshop-slots-editor.bmp"),"offscreen capture");
+    Bitmap compact(904,580);render(compact,w.run,true,false,w.selected,w.displayNote(),w.slotLabel());require(compact.save("workshop-slots-compact.bmp"),"compact offscreen capture");
+    require(bytes(Window::routeFiles[0])==slot1&&bytes(Window::routeFiles[1])==slot2,"both durable slot bytes unchanged");
+    log<<"checks="<<passed<<" base="<<base.size()<<" clay="<<clayStock.size()<<"\n";return 0;
 }
 int workshopHistoryWitness(){
     if(std::filesystem::exists(L"mudlark-workshop-v1.txt")||std::filesystem::exists(L"mudlark-workshop-v1.tmp"))return 4;
@@ -1483,6 +1556,7 @@ int frostWitness(){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
+    if(std::wstring(args)==L"--workshop-slots-witness")return workshopSlotsWitness();
     if(std::wstring(args)==L"--workshop-field-witness")return workshopFieldWitness();
     if(std::wstring(args)==L"--workshop-start-witness")return workshopStartWitness();
     if(std::wstring(args)==L"--workshop-survey-witness")return workshopSurveyWitness();
@@ -1508,4 +1582,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR args,int show)try {
     HWND wnd=CreateWindowExW(0,cls.lpszClassName,L"MUDLARK - Terrain Trials",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,820,nullptr,nullptr,inst,&v);
     if(!wnd)return 2;ShowWindow(wnd,show);SetTimer(wnd,1,16,nullptr);
     MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return int(m.wParam);
-}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
+}catch(const std::exception& e){if(std::wstring(args)!=L"--workshop-slots-witness"&&std::wstring(args)!=L"--workshop-field-witness"&&std::wstring(args)!=L"--workshop-start-witness"&&std::wstring(args)!=L"--rear-brake-witness"&&std::wstring(args)!=L"--workshop-survey-witness"&&std::wstring(args)!=L"--workshop-history-witness"&&std::wstring(args)!=L"--workshop-bank-witness"&&std::wstring(args)!=L"--crawler-course-witness"&&std::wstring(args)!=L"--bench-recovery-witness"&&std::wstring(args)!=L"--bench-witness"&&std::wstring(args)!=L"--spill-witness"&&std::wstring(args)!=L"--recovery-witness"&&std::wstring(args)!=L"--rut-witness"&&std::wstring(args)!=L"--side-witness"&&std::wstring(args)!=L"--crawler-witness"&&std::wstring(args)!=L"--roster-witness"&&std::wstring(args)!=L"--range-witness"&&std::wstring(args)!=L"--witness"&&std::wstring(args)!=L"--terrace-witness"&&std::wstring(args)!=L"--frost-witness"&&std::wstring(args)!=L"--relap-witness")MessageBoxA(nullptr,e.what(),"MUDLARK startup error",MB_OK|MB_ICONERROR);return 3;}
