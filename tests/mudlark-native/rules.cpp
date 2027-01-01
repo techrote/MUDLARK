@@ -1,6 +1,7 @@
 #include "drive.h"
 #include "mudlark_roster.h"
 #include "mudlark_workshop.h"
+#include "mudlark_recovery.h"
 #include <cstdio>
 #include <stdexcept>
 #include <string_view>
@@ -134,7 +135,56 @@ static void footprintWitness(){
     printf("Workshop footprint: round/EW/NS %zu/%zu/%zu grains; %d pins exact\n",r.pos.size(),e.pos.size(),n.pos.size(),pins);
 }
 
+static void recoveryWitness(){
+    using namespace mudlark;
+    WorkshopRoute route;require(route.placeSpawn(-3.80f,-.60f,6),"author valid dry north-facing recovery start");
+    const auto scene=workshopScene(route);
+    std::vector<ParticleSample> stock;stock.reserve(scene.pos.size());
+    for(size_t i=0;i<scene.pos.size();++i){const auto p=scene.pos[i];stock.push_back({uint32_t(i+1),{p.x,p.y,p.z},{},p.w,scene.phase[i]&255u,1});}
+    // Actual authored pinned margin, approached from within the ordinary terrain.
+    Trial t;t.workshop=true;t.route=route;t.pos=route.spawnPosition();t.heading=route.spawnHeading();
+    const auto origin=t.pos; const auto selected=chooseRecoveryAnchor(scene,stock,t);
+    require(selected&&selected->id&&recoveryAnchorValid(scene,stock[selected->id-1]),"fixed authored basalt candidate");
+    const auto id=selected->id;const float d0=std::hypot(selected->position.x-t.pos.x,selected->position.z-t.pos.z);
+    require(d0>1.0f&&d0<=Trial::winchReach,"candidate has useful finite pull distance");
+    auto reverse=stock;std::reverse(reverse.begin(),reverse.end());
+    require(chooseRecoveryAnchor(scene,reverse,t)->id==id,"snapshot order independent selection");
+    auto bogus=stock[id-1];bogus.material=3;require(!recoveryAnchorValid(scene,bogus),"wrong material refuses");
+    bogus=stock[id-1];bogus.position.x+=.05f;require(!recoveryAnchorValid(scene,bogus),"moved identity refuses");
+    bogus=stock[id-1];bogus.id=0;require(!recoveryAnchorValid(scene,bogus),"invalid identity refuses");
+    auto fakeScene=scene;fakeScene.phase[id-1]=makePhase(2,heldBy(0),0);require(!recoveryAnchorValid(fakeScene,stock[id-1]),"held tire/attachment refuses");
+    fakeScene.phase[id-1]=makePhase(2,0,0);require(!recoveryAnchorValid(fakeScene,stock[id-1]),"loose basalt refuses");
+    Controls hold;hold.winch=true;RecoveryHold line;SimParams p;unsigned moving=0;
+    Trial idle=t;SimParams pi;
+    for(int i=0;i<220;++i){
+        auto f=measureGround(stock,t.pos,t.heading);auto fi=measureGround(stock,idle.pos,idle.heading);
+        const auto before=t.pos;
+        auto target=line.update(scene,stock,t,hold);require(target&&line.anchor->id==id,"held press preserves exact attachment");
+        t.advance(hold,p,&f,target);idle.advance({},pi,&fi);
+        moving+=t.winchActive;
+        require(std::hypot(t.pos.x-before.x,t.pos.z-before.z)<=.65f*stepTime+1e-6f&&p.ball&&p.ballFrom.x==before.x&&p.ballFrom.z==before.z&&p.ballTo.x==t.pos.x&&p.ballTo.z==t.pos.z,"bounded existing swept collider");
+    }
+    float d=std::hypot(t.pos.x-selected->position.x,t.pos.z-selected->position.z);
+    require(moving>40&&std::abs(d-Trial::winchStop)<.001f&&t.next==0&&!t.surveyed,"actual sampled terrain winch reaches stop without score");
+    require(idle.pos.x==origin.x&&idle.pos.z==origin.z&&idle.next==0,"matched no-hold stationary arm");
+    require(!line.update(scene,stock,t,Controls{})&&!line.anchor&&!line.held,"release clears");
+    Trial unsupported;unsupported.workshop=true;unsupported.pos=origin;unsupported.heading=-1.5707963f;
+    const auto a=selected->position;
+    auto f=measureGround(stock,unsupported.pos,unsupported.heading);f.samples=0;unsupported.advance(hold,p,&f,&a);require(!unsupported.winchActive&&unsupported.pos.x==origin.x&&unsupported.pos.z==origin.z,"no usable support refuses");
+    f=measureGround(stock,unsupported.pos,unsupported.heading);f.frontRise=.25f;unsupported.advance(hold,p,&f,&a);require(!unsupported.winchActive,"broad high lip refuses");
+    f.frontRise=0;unsupported.pos.y=f.targetY+.1f;unsupported.advance(hold,p,&f,&a);require(!unsupported.winchActive,"airborne proxy refuses");
+    Trial outside;outside.pos=origin;outside.heading=-1.5707963f;require(!line.update(scene,stock,outside,hold),"ranked course refuses");line.clear();
+    outside.workshop=true;outside.vehicle=Vehicle::RidgeBuggy;require(!line.update(scene,stock,outside,hold),"other vehicle untouched");line.clear();
+    outside.vehicle=Vehicle::SurveyBall;require(line.update(scene,stock,outside,hold),"new eligible press anchors");
+    auto missing=stock;missing.erase(missing.begin()+id-1);require(!line.update(scene,missing,outside,hold)&&!line.anchor,"lost anchor releases");
+    require(!line.update(scene,stock,outside,hold),"no silent reattachment on same hold");line.clear();
+    require(line.update(scene,stock,outside,hold),"repress attaches");hold.brake=true;require(!line.update(scene,stock,outside,hold)&&!line.anchor,"brake releases attachment");
+    printf("Workshop winch host witness: stock %zu fixed anchor %u, distance %.4f -> %.4f, moving ticks %u, matched idle %.4f m\n",stock.size(),id,d0,d,moving,std::hypot(idle.pos.x-origin.x,idle.pos.z-origin.z));
+}
+
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--recovery"){recoveryWitness();return 0;}
+    recoveryWitness();
     if(argc==2&&std::string_view(argv[1])=="--footprint"){footprintWitness();return 0;}
     footprintWitness();
     if(argc==2&&std::string_view(argv[1])=="--channel"){channelWitness();return 0;}

@@ -243,7 +243,7 @@ inline bool within(Vec3 p, Gate g) {
 
 struct Controls {
     float drive=0, steer=0; // [-1,1]
-    bool brake=false, lowRange=false, scrub=false, scrubSpin=true, handbrake=false;
+    bool brake=false, lowRange=false, scrub=false, scrubSpin=true, handbrake=false, winch=false;
 };
 struct GroundFeedback { float targetY=.29f, wetFraction=0, surface=0; unsigned samples=0; float grade=0; float frontRise=0, rearRise=0; float pitch=0, roll=0, support=1; float leftWet=0,rightWet=0,leftSupport=1,rightSupport=1; bool trackSample=false; float leftContact=0,rightContact=0; bool contactSample=false; float frontObstruction=0,rearObstruction=0; float rearTreadContact=0; bool rearTreadSample=false; };
 // Actual sampled clearance affects the kinematic drive policy, not a chassis force solve.
@@ -276,7 +276,9 @@ struct Trial {
     Gate activeMarker()const{return workshop?route.survey:courseMarker(course);}
     Vehicle vehicle=Vehicle::SurveyBall;
     float pitch=0,roll=0,wheelTurn=0,rearWheelTurn=0,steerAngle=0;
-    bool handbrakeActive=false;
+    bool handbrakeActive=false,winchActive=false;
+    float winchSpeed=0;
+    static constexpr float winchReach=1.80f, winchStop=.66f;
     float leftTrack=0,rightTrack=0,leftTravel=0,rightTravel=0; bool scrubActive=false;
     float heading=0, velocity=0; // +X, m/s
     int next=0, ticks=0, spoilTicks=0;
@@ -285,7 +287,7 @@ struct Trial {
     End end=End::Running;
 
     // Optional measured support/traction changes the kinematic driver; the default editor mode retains authored handling.
-    void advance(Controls controls, SimParams& sim, const GroundFeedback* feedback=nullptr) {
+    void advance(Controls controls, SimParams& sim, const GroundFeedback* feedback=nullptr,const Vec3* winchAnchor=nullptr) {
         const auto v=profile(vehicle);
         sim.ball=!v.wheels;
         sim.ballRadius=radius;
@@ -320,7 +322,7 @@ struct Trial {
             else desired*=1.f-.75f*rim;
         }
         const float accel=feedback ? (controls.lowRange?4.2f:3.5f)-1.1f*drag : wet ? 2.4f : 3.5f;
-        scrubActive=false;handbrakeActive=false;
+        scrubActive=false;handbrakeActive=false;winchActive=false;winchSpeed=0;
         if(vehicle==Vehicle::MarshCrawler){
             float support=feedback?std::clamp(feedback->support,0.f,1.f):1.f;
             float cap=controls.lowRange?v.lowSpeed:v.highSpeed-v.wetSpeedLoss*drag;
@@ -413,6 +415,24 @@ struct Trial {
         }
         pos.x+=std::cos(heading)*velocity*stepTime;
         pos.z+=std::sin(heading)*velocity*stepTime;
+        // Workshop Survey Ball recovery experiment. No hidden rigid cable force:
+        // the same swept native collider advances a bounded, grounded planar
+        // step toward a verified fixed basalt attachment. Never raise the ball
+        // or advance a gate by winching, and never affect ranked course controls.
+        if(workshop&&vehicle==Vehicle::SurveyBall&&controls.winch&&winchAnchor&&feedback&&
+           !controls.brake&&std::abs(controls.drive)<.05f&&std::abs(controls.steer)<.05f&&
+           std::abs(velocity)<.05f&&feedback->samples>=8&&
+           pos.y<=feedback->targetY+.055f){
+            const float dx=winchAnchor->x-pos.x,dz=winchAnchor->z-pos.z;
+            const float d=std::hypot(dx,dz),rim=std::max(0.f,feedback->frontRise);
+            if(d>winchStop&&d<=winchReach&&rim<.20f){
+                const float amount=std::min(d-winchStop,.65f*stepTime*std::clamp(1.f-3.f*rim,.4f,1.f));
+                const float x=pos.x+dx*amount/d,z=pos.z+dz*amount/d;
+                if(x>=minX+.10f&&x<=maxX-.10f&&z>=minZ+.10f&&z<=maxZ-.10f){
+                    pos.x=x;pos.z=z;winchActive=true;winchSpeed=amount/stepTime;
+                }
+            }
+        }
         const float deck=feedback?feedback->targetY:spoil(pos.x,pos.z) ? .267f : .29f;
         pos.y+=std::clamp(deck-pos.y,-.035f,.035f)*.36f;
         sim.ballTo=pos;
@@ -420,6 +440,7 @@ struct Trial {
             end=End::Boundary; return;
         }
         if(ticks>=60*75) { end=End::Timeout; return; }
+        if(controls.winch&&winchAnchor&&workshop&&vehicle==Vehicle::SurveyBall&&winchActive)return;
         if(std::abs(velocity)<.04f) return;
         if(surveyAvailable()&&within(pos,activeMarker())) surveyed=true;
         // The elevated checkpoint is valid only on sampled native terrain.
