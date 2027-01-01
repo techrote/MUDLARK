@@ -338,13 +338,60 @@ static void patchCopyWitness(){
     printf("Patch copy: source %u/%u snow, destination %u snow, stock %zu/%zu, %u pins exact; 17 grouped checks plus per-grain checks\n",a,b,dest,before.pos.size(),after.pos.size(),pins);
 }
 
+// New circuit state machine qualified against real authored particle snapshots
+// and actual Trial controller/gate progression (not GPU-settled terrain).
+static void circuitWitness(){
+    using namespace mudlark;
+    FieldCircuit circuit;Trial invalid;
+    require(!circuit.active&&!circuit.accept(invalid)&&!circuit.next(),"ordinary play unaffected");
+    circuit.start();require(circuit.active&&circuit.stage==0&&!circuit.next(),"start only at first stage");
+    int total=0;
+    CourseRecords records;
+    for(size_t i=0;i<circuitStages.size();++i){
+        const auto stage=circuitStages[i];Trial t;t.course=stage.course;t.goal=stage.goal;t.pos=courseStart(stage.course);
+        const Scene scene=i==0?overburden():i==1?terrace():frost();
+        std::vector<ParticleSample> samples;for(size_t j=0;j<scene.pos.size();++j){
+            auto p=scene.pos[j];samples.push_back({unsigned(j+1),{p.x,p.y,p.z},{0,0,0},p.w,scene.phase[j]&255u,0});
+        }
+        SimParams p;
+        evidence::Drive driver(i==1);
+        if(i==1){driver.route={terraceGates[0],terraceMarker};driver.route.insert(driver.route.end(),terraceGates.begin()+1,terraceGates.end());}
+        if(i==2){driver.route={frostGates[0],{-1.1f,-1.22f,.18f,"firm shoulder"},{-.75f,-1.20f,.16f,"gully shoulder"},{1.45f,-.65f,.18f,"runout shoulder"},frostGates[3]};}
+        require(!circuit.accept(t)&&!circuit.next(),"unfinished trial does not bank or progress");
+        while(t.end==End::Running){
+            auto f=i==0?measureGround(samples,t.pos,t.heading):measureTerrace(samples,t.pos,t.heading);
+            t.advance(driver.input(t),p,&f);
+        }
+        printf("Circuit stage %zu stock %zu gates %d survey %d end %d ticks %d\n",i+1,samples.size(),t.next,t.surveyed,int(t.end),t.ticks);
+        require(t.end==End::Complete&&t.next==4&&(i!=1||t.surveyed),"actual stage route completed");
+        auto bad=t;bad.retainedTerrain=true;require(!circuit.accept(bad),"retained terrain rejected");
+        bad=t;bad.workshop=true;require(!circuit.accept(bad),"workshop rejected");
+        bad=t;bad.vehicle=Vehicle::RidgeBuggy;require(!circuit.accept(bad),"wrong vehicle rejected");
+        bad=t;bad.end=End::Boundary;require(!circuit.accept(bad),"failed stage rejected");
+        bad=t;bad.course=Course::SiltSwitchback;require(!circuit.accept(bad),"wrong course rejected");
+        bad=t;bad.goal=stage.goal==TrialGoal::Race?TrialGoal::Survey:TrialGoal::Race;require(!circuit.accept(bad),"wrong objective rejected");
+        bad=t;bad.splits={};require(!circuit.accept(bad),"missing actual split trace rejected");
+        if(i==1){bad=t;bad.surveyed=false;require(!circuit.accept(bad),"required survey cannot be skipped");}
+        require(circuit.accept(t)&&!circuit.accept(t),"complete stage banks once");
+        total+=t.ticks;require(circuit.total()==total,"cumulative exact clock");
+        require(records.finish(t),"ordinary per-course record unchanged");
+        require(circuit.complete()==(i==2),"completion only on final stage");
+        require(circuit.next()==(i<2),"explicit next permitted only after stage finish");
+    }
+    require(!circuit.next(),"no fourth stage");
+    printf("Circuit total %d ticks (%.3f s), exact three-stage finish, all negative controls passed\n",total,total*stepTime);
+    circuit.start();require(circuit.stage==0&&circuit.total()==0&&!circuit.complete(),"fresh restart has no earlier bank");
+    circuit.cancel();require(!circuit.active&&!circuit.next()&&circuit.total()==0,"explicit course mode exit clears circuit only");
+}
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--circuit"){circuitWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--patch-copy"){patchCopyWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--pivot-scrub"){pivotScrubWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--radial"){radialWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--recovery"){recoveryWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--footprint"){footprintWitness();return 0;}
     if(argc==2&&std::string_view(argv[1])=="--channel"){channelWitness();return 0;}
+    circuitWitness();
     pivotScrubWitness();
     radialWitness();
     recoveryWitness();

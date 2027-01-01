@@ -510,6 +510,36 @@ inline std::optional<int> checkpointPaceDelta(const Trial& t,const CheckpointTra
     // Comparing a single completed PB, never stitching faster sectors.
     return t.splits[t.next-1]-reference[t.next-1];
 }
+// Optional three-stage fresh-ground expedition. Each stage is a genuine
+// completed trial; no cross-course stock transfer or fabricated points.
+// Session-only, independent of the ordinary local record file.
+struct CircuitStage { Course course; TrialGoal goal; };
+inline constexpr std::array<CircuitStage,3> circuitStages{{
+    {Course::Overburden,TrialGoal::Race},
+    {Course::Terrace,TrialGoal::Survey},
+    {Course::Frost,TrialGoal::Race}
+}};
+struct FieldCircuit {
+    bool active=false;
+    size_t stage=0;
+    std::array<int,circuitStages.size()> finishes{};
+    void start(){*this={};active=true;}
+    void cancel(){*this={};}
+    bool complete()const{return active&&stage==circuitStages.size()-1&&finishes.back()>0;}
+    int total()const{int ticks=0;for(int t:finishes)ticks+=t;return ticks;}
+    bool accept(const Trial& t){
+        if(!active||stage>=circuitStages.size()||finishes[stage]||t.workshop||t.retainedTerrain||
+           t.vehicle!=Vehicle::SurveyBall||t.end!=End::Complete||t.next!=int(gates.size())||
+           t.course!=circuitStages[stage].course||t.goal!=circuitStages[stage].goal||
+           (t.goal==TrialGoal::Survey&&!t.surveyed)||t.ticks<=0||t.ticks>=60*75||
+           !validCheckpointTrace(t.ticks,t.splits)||t.splits.back()!=t.ticks)return false;
+        finishes[stage]=t.ticks;return true;
+    }
+    bool next(){
+        if(!active||!finishes[stage]||stage+1>=circuitStages.size())return false;
+        ++stage;return true;
+    }
+};
 struct CourseRecords {
     std::array<std::array<std::array<std::array<int,2>,2>,3>,7> best{};
     std::array<std::array<std::array<std::array<CheckpointTrace,2>,2>,3>,7> trace{};

@@ -103,6 +103,8 @@ struct Run {
     Trial trial;
     RecoveryHold recovery;
     CourseRecords records;
+    FieldCircuit circuit;
+    TrialGoal priorCircuitGoal=TrialGoal::Race;
     CheckpointTrace paceReference{}; // frozen before the run, even if it sets a new best
     bool recordFiles=false,recordBlocked=false,recordSaveFailed=false;
     static constexpr const wchar_t* recordFile=L"mudlark-records-v1.txt";
@@ -136,14 +138,36 @@ struct Run {
     float minWet=1,maxWet=0,minBed=1,maxBed=0,minGrade=1,maxGrade=-1;
     Run(){select(Course::Overburden);}
     void select(Course c,bool heldBench=false){
-        workshop=false;course=c;rebuild(heldBench);
+        exitCircuit();workshop=false;course=c;rebuild(heldBench);
     }
-    void selectWorkshop(){workshop=true;course=Course::Overburden;rebuild();}
+    void selectWorkshop(){exitCircuit();workshop=true;course=Course::Overburden;rebuild();}
     void rebuild(bool heldBench=false){
         scene=workshop?workshopScene(layout):course==Course::SiltSwitchback?siltSwitchback():course==Course::BenchCollapse?benchCollapse(heldBench):course==Course::Frost?frost():course==Course::Terrace?terrace():course==Course::RutAscent?rutAscent():course==Course::SpillApron?spillApron():overburden();
         addVehicle(scene,vehicle,course,workshop?&layout:nullptr);sim.load(scene,true);sim.snapshot(initial,true);reset();
     }
-    void selectVehicle(Vehicle v){vehicle=v;rebuild();}
+    void exitCircuit(){
+        if(circuit.active)selectedGoal=priorCircuitGoal;
+        circuit.cancel();
+    }
+    void selectVehicle(Vehicle v){exitCircuit();vehicle=v;rebuild();}
+    void stageCircuit(){
+        // Fresh native stock on every stage; the actual existing route and
+        // race/survey rules, record identity, and vehicle remain authoritative.
+        workshop=false;vehicle=Vehicle::SurveyBall;
+        course=circuitStages[circuit.stage].course;
+        selectedGoal=circuitStages[circuit.stage].goal;
+        rebuild();
+    }
+    bool circuitKey(){
+        if(workshop)return false;
+        if(!circuit.active||circuit.complete()||trial.end==End::Boundary||trial.end==End::Timeout){
+            if(!circuit.active)priorCircuitGoal=selectedGoal;
+            circuit.start();stageCircuit();return true;
+        }
+        if(trial.end==End::Complete&&circuit.next()){stageCircuit();return true;}
+        return false;
+    }
+    void freshKey(){if(circuit.active){circuit.start();stageCircuit();}else reset();}
     GroundFeedback sample() const { auto g=vehicle==Vehicle::MarshCrawler?measureTracks(particles,trial):profile(vehicle).wheels?measureWheels(particles,trial):(course==Course::BenchCollapse||course==Course::Terrace||course==Course::Frost)?measureTerrace(particles,trial.pos,trial.heading):measureGround(particles,trial.pos,trial.heading); if(course==Course::SpillApron)measureClearance(g,particles,trial.pos,trial.heading); return g; }
     void reset(){
         sim.reset();lap=1;previousTicks=0;retries=0;stage();
@@ -153,13 +177,13 @@ struct Run {
     bool repeat(){
         // Moving tire grips would otherwise sweep the whole map between laps.
         // Until a no-sweep relocation is proven, persist ground only in the original mode.
-        if(trial.end!=End::Complete || profile(vehicle).wheels)return false;
+        if(circuit.active||trial.end!=End::Complete || profile(vehicle).wheels)return false;
         previousTicks=ticks;++lap;stage();return true;
     }
     // A failed survey-ball attempt may restart using the exact disturbed terrain.
     // Tire relocation remains unsupported until no-sweep staging is proven.
     bool retry(){
-        if((trial.end!=End::Boundary&&trial.end!=End::Timeout)||profile(vehicle).wheels)return false;
+        if(circuit.active||(trial.end!=End::Boundary&&trial.end!=End::Timeout)||profile(vehicle).wheels)return false;
         ++retries;stage();return true;
     }
     void releaseRecovery(){recovery.clear();trial.winchActive=false;trial.winchSpeed=0;}
@@ -172,7 +196,7 @@ struct Run {
         sim.snapshot(particles);ground=sample();
     }
     bool toggleGoal(){
-        if(!paused)return false;
+        if(circuit.active||!paused)return false;
         const auto nextGoal=selectedGoal==TrialGoal::Race?TrialGoal::Survey:TrialGoal::Race;
         if(!trial.chooseGoal(nextGoal))return false;
         selectedGoal=nextGoal;paceReference=records.paceReference(trial);return true;
@@ -193,7 +217,7 @@ struct Run {
         trial.advance(controls,params,feedback?&effective:nullptr,anchor);
         setVehiclePose(params,trial);
         sim.step(params,scene.substeps);++ticks;sim.snapshot(particles);
-        if(trial.end==End::Complete){newBest=records.finish(trial);if(newBest)saveRecords();}
+        if(trial.end==End::Complete){circuit.accept(trial);newBest=records.finish(trial);if(newBest)saveRecords();}
     }
 };
 std::wstring decimal(float f,int digits=1){
@@ -345,11 +369,17 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
         std::wstring(r.trial.goal==TrialGoal::Survey?L"SURVEY":L"RACE")+(r.trial.retainedTerrain?L" / RETAINED":L" / FRESH"),RGB(240,194,100),16,FW_BOLD);
     b.text(18,42,r.workshop&&r.paused?L"F3/F4 Route slot   F5 Save   F9 Open   9 Sample   M Goal   Y/U Copy/Paste   Z/X Undo/Redo   Enter test":r.workshop?L"W/S Drive  A/D Steer  Space Brake  G Range  B Scrub/Pivot  H Rear brake  E Ball winch  Tab/C View":L"W/S Drive   A/D Steer   Space Brake   G Range   B Scrub/Pivot   H Rear brake (buggy)   Tab View   C Close   M Goal",RGB(165,190,190),15);
     if(r.workshop&&r.paused&&!slotHeader.empty())b.text(std::max(w-210,20),41,slotHeader,RGB(240,194,100),15,FW_BOLD);
-    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Shape   F8 Footprint   [/] Depth   R Fresh":L"1  Overburden   2  Terrace   3  Frost   4  Rut ascent   5  Spill   6  Bench   7  Silt   V  Vehicle   Enter  Run / pause   R Fresh  T Retry  P Workshop  Esc",RGB(165,190,190),15);
+    b.text(18,62,r.workshop?L"Right-click / J/K Select   Click Place   +/- Size/Facing   F6 Material   F7 Shape   F8 Footprint   [/] Depth   R Fresh":L"1-7 Courses   V Vehicle   N 3-stage field circuit (ball)   Enter Run/Pause   R Fresh   T Retry   P Workshop   Esc",RGB(165,190,190),15);
     b.fill(0,y,w,137,RGB(20,28,32));b.line({0,y},{w,y},RGB(70,86,89));
     auto e=r.trial.end;
     std::wstring status=e==End::Complete?(profile(r.vehicle).wheels?L"TRIAL COMPLETE / R TO RESET":L"TRIAL COMPLETE / L TO RE-LAP"):e==End::Boundary?(profile(r.vehicle).wheels?L"OUT OF BOUNDS / R FRESH":L"OUT OF BOUNDS / T RETRY"):
         e==End::Timeout?(profile(r.vehicle).wheels?L"TRIAL EXPIRED / R FRESH":L"TRIAL EXPIRED / T RETRY"):r.paused?(r.lap>1?L"RUTS RETAINED / ENTER":L"READY / ENTER"):L"RUNNING";
+    if(r.circuit.active){
+        if(r.circuit.complete())status=L"FIELD CIRCUIT COMPLETE / N RESTART";
+        else if(e==End::Complete)status=L"STAGE CLEARED / N NEXT";
+        else if(e!=End::Running)status=L"CIRCUIT FAILED / N RESTART";
+        else status=(r.paused?L"READY / ENTER  ":L"RUNNING  ")+std::wstring(L"STAGE ")+std::to_wstring(r.circuit.stage+1)+L"/3";
+    }
     COLORREF c=e==End::Complete?RGB(101,230,170):e!=End::Running?RGB(250,108,91):RGB(240,194,100);
     b.text(18,y+9,status,c,20,FW_BOLD);
     const auto& gs=r.trial.activeGates(); std::wstring next=e==End::Running?std::wstring(gs[r.trial.next].name,gs[r.trial.next].name+strlen(gs[r.trial.next].name)):L"---";
@@ -380,6 +410,11 @@ void render(Bitmap& b,const Run& r,bool top,bool close,unsigned selected=0,const
     for(int i=0;i<r.trial.next;++i){
         times+=L"    "+std::to_wstring(i+1)+L": "+decimal((r.trial.splits[i]-last)*stepTime)+L"s";
         last=r.trial.splits[i];
+    }
+    if(r.circuit.active){
+        times=L"Overburden > Terrace survey > Frost   / Banked "+decimal(r.circuit.total()*stepTime,2)+L"s";
+        for(size_t i=0;i<r.circuit.finishes.size();++i)
+            if(r.circuit.finishes[i])times+=L"   "+std::to_wstring(i+1)+L": "+decimal(r.circuit.finishes[i]*stepTime,2)+L"s";
     }
     b.text(18,y+111,times,RGB(164,211,204),14);
     const int record=r.records.time(r.course,r.vehicle,r.trial.goal,r.trial.retainedTerrain);
@@ -597,11 +632,12 @@ LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
                     if(wp==VK_F3||wp==VK_F4){v->changeSlot(wp==VK_F4);return 0;}
                     if(wp==VK_F5){v->save();return 0;}if(wp==VK_F9){v->open();return 0;}
                 }
+                if(wp=='N'&&v->run.circuitKey()){v->input.release();return 0;}
                 if(wp=='M'&&v->run.toggleGoal()){v->input.release();return 0;}
                 if(wp==VK_RETURN){v->run.paused=!v->run.paused;v->run.releaseRecovery();if(v->run.workshop){v->input.release();if(v->run.paused){v->top=true;v->close=false;}}}
                 if(wp=='V'){v->run.selectVehicle(nextVehicle(v->run.vehicle));v->input.release();}
                 if(wp==VK_TAB)v->top=!v->top;if(wp=='C')v->close=!v->close;if(wp=='G')v->run.lowRange=!v->run.lowRange;
-                if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'||wp=='7'){v->run.select(wp=='7'?Course::SiltSwitchback:wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='T'&&v->run.retry()){v->input.release();}if(wp=='R'){v->run.reset();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
+                if(wp=='1'||wp=='2'||wp=='3'||wp=='4'||wp=='5'||wp=='6'||wp=='7'){v->run.select(wp=='7'?Course::SiltSwitchback:wp=='6'?Course::BenchCollapse:wp=='5'?Course::SpillApron:wp=='4'?Course::RutAscent:wp=='3'?Course::Frost:wp=='2'?Course::Terrace:Course::Overburden);v->input.release();}if(wp=='L'&&v->run.repeat()){v->input.release();}if(wp=='T'&&v->run.retry()){v->input.release();}if(wp=='R'){v->run.freshKey();v->input.release();}if(wp==VK_ESCAPE)DestroyWindow(wnd);
             }return 0;
         case WM_KEYUP:v->input.key(wp,false);if(wp=='E')v->run.releaseRecovery();return 0;
         case WM_KILLFOCUS:v->pointer.reset();v->input.release();v->run.releaseRecovery();v->run.paused=true;return 0;
